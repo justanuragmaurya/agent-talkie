@@ -19,12 +19,14 @@ import { projectAccess } from "../services/access.js";
 import * as boardService from "../services/board.js";
 import * as projects from "../services/projects.js";
 import * as tokens from "../services/tokens.js";
+import type { EventHub } from "../events/listener.js";
+import { boardRouter } from "./board.js";
 import { uuidParam } from "./params.js";
 
 const RenewTokenInput = z.object({ ttlDays: z.number().int().min(1).max(TOKEN_MAX_TTL_DAYS).optional() });
 
 /** REST API for the UI (plan section 9). Session cookie and CSRF required. */
-export function apiRouter({ config, db }: { config: Config; db: Db }): Router {
+export function apiRouter({ config, db, events }: { config: Config; db: Db; events: EventHub | null }): Router {
   const r = Router();
   r.use((_req, res, next) => {
     res.set("Cache-Control", "no-store");
@@ -109,6 +111,8 @@ export function apiRouter({ config, db }: { config: Config; db: Db }): Router {
     const { ttlDays } = RenewTokenInput.parse(req.body ?? {});
     res.json(await tokens.renewToken(db, me(req), uuidParam(req, "id", "Token"), ttlDays ?? config.TOKEN_TTL_DAYS));
   });
+
+  r.use(boardRouter({ db, events }));
 
   r.use(() => {
     throw notFound("API route");

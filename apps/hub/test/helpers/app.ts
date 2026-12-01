@@ -4,6 +4,7 @@ import request, { type Response } from "supertest";
 import { expect } from "vitest";
 import { createApp } from "../../src/app.js";
 import type { AgentTokenVerifier } from "../../src/auth/agentTokens.js";
+import type { EventHub } from "../../src/events/listener.js";
 import { type Config, loadConfig } from "../../src/config.js";
 import type { Db } from "../../src/db/client.js";
 import { createLogger } from "../../src/logger.js";
@@ -28,7 +29,7 @@ export function createTestApp(
   db: Db,
   google: FakeGoogle,
   overrides: Record<string, string> = {},
-  extra: { tokenVerifier?: AgentTokenVerifier } = {},
+  extra: { tokenVerifier?: AgentTokenVerifier; events?: EventHub } = {},
 ): Express {
   const config = testConfig("postgres://unused", overrides);
   return createApp({ config, db, google: google.google, logger: createLogger("silent"), ...extra });

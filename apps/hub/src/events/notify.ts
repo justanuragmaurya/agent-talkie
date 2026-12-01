@@ -1,10 +1,7 @@
+import type { HubEventType as SharedEventType } from "@repo/shared";
 import type { DbOrTx } from "../db/client.js";
 
-export type HubEventType =
-  | "message.created"
-  | "claim.created"
-  | "claim.updated"
-  | "memory.written";
+export type HubEventType = Exclude<SharedEventType, "resync">;
 
 /**
  * Signal a change to every hub process (plan section 9). Called inside the

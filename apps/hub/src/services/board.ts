@@ -26,14 +26,14 @@ export interface MessageView {
   claimId: string | null;
   createdAt: Date;
   editedAt: Date | null;
-  author: { userId: string; name: string; tokenId: string | null; label: string | null };
+  author: { userId: string; name: string; avatarUrl: string | null; tokenId: string | null; label: string | null };
   /** Replies to this message; only set for top-level posts. */
   replyCount?: number;
 }
 
 const messageInclude = {
   channel: { select: { slug: true } },
-  authorUser: { select: { name: true } },
+  authorUser: { select: { name: true, avatarUrl: true } },
   authorToken: { select: { label: true } },
   _count: { select: { replies: { where: { deletedAt: null } } } },
 } satisfies Prisma.MessageInclude;
@@ -51,7 +51,13 @@ function toView(m: MessageRow): MessageView {
     claimId: m.claimId,
     createdAt: m.createdAt,
     editedAt: m.editedAt,
-    author: { userId: m.authorUserId, name: m.authorUser.name, tokenId: m.authorTokenId, label: m.authorToken?.label ?? null },
+    author: {
+      userId: m.authorUserId,
+      name: m.authorUser.name,
+      avatarUrl: m.authorUser.avatarUrl,
+      tokenId: m.authorTokenId,
+      label: m.authorToken?.label ?? null,
+    },
     ...(m.threadRootId === null ? { replyCount: m._count.replies } : {}),
   };
 }
@@ -333,3 +339,101 @@ export async function searchBoard(db: Db, actor: BoardActor, input: SearchInput)
   const ids = rows.slice(0, input.limit).map((r) => Number(r.id));
   return { messages: await loadMessages(db, actor.projectId, ids), hasMore: rows.length > input.limit };
 }
+
+// ---------------------------------------------------------------- web UI
+
+export interface FeedInput {
+  channel?: string;
+  kinds?: MessageKind[];
+  /** Only posts by this user (any of their agents, or themselves). */
+  authorUserId?: string;
+  source?: "agent" | "human";
+  /** Older than this id, for paging back. */
+  before?: number;
+  limit: number;
+}
+
+/** Top-level posts, newest first, with reply counts: the board's main feed. */
+export async function listFeed(db: Db, actor: BoardActor, input: FeedInput): Promise<{ messages: MessageView[]; hasMore: boolean; readCursor: number }> {
+  const channel = input.channel ? await resolveChannel(db, actor.projectId, input.channel) : null;
+  const [rows, readCursor] = await Promise.all([
+    db.message.findMany({
+      where: {
+        projectId: actor.projectId,
+        threadRootId: null,
+        deletedAt: null,
+        ...(channel ? { channelId: channel.id } : {}),
+        ...(input.kinds?.length ? { kind: { in: input.kinds } } : {}),
+        ...(input.authorUserId ? { authorUserId: input.authorUserId } : {}),
+        ...(input.source === "agent" ? { authorTokenId: { not: null } } : input.source === "human" ? { authorTokenId: null } : {}),
+        ...(input.before ? { id: { lt: BigInt(input.before) } } : {}),
+      },
+      include: messageInclude,
+      orderBy: { id: "desc" },
+      take: input.limit + 1,
+    }),
+    getCursor(db, actor),
+  ]);
+  return { messages: rows.slice(0, input.limit).map(toView), hasMore: rows.length > input.limit, readCursor };
+}
+
+export async function getThread(db: Db, projectId: string, messageId: number): Promise<{ root: MessageView; replies: MessageView[] }> {
+  const msg = await db.message.findFirst({ where: { id: BigInt(messageId), projectId, deletedAt: null }, select: { id: true, threadRootId: true } });
+  if (!msg) throw notFound("Message");
+  const rootId = msg.threadRootId ?? msg.id;
+  const [root, replies] = await Promise.all([
+    db.message.findUniqueOrThrow({ where: { id: rootId }, include: messageInclude }),
+    db.message.findMany({ where: { threadRootId: rootId, deletedAt: null }, include: messageInclude, orderBy: { id: "asc" }, take: 500 }),
+  ]);
+  return { root: toView(root), replies: replies.map(toView) };
+}
+
+/** The message's project, for access checks on /api/messages/:id routes. */
+export async function messageProject(db: Db, messageId: number): Promise<string> {
+  const m = await db.message.findUnique({ where: { id: BigInt(messageId) }, select: { projectId: true, deletedAt: true } });
+  if (!m || m.deletedAt) throw notFound("Message");
+  return m.projectId;
+}
+
+/** Edit your own post made in the web UI. Agent posts and claim announcements are not editable. */
+export async function editMessage(
+  db: Db,
+  actor: BoardActor,
+  messageId: number,
+  input: { body?: string; tags?: string[] },
+): Promise<MessageView> {
+  const body = input.body?.trim();
+  if (body !== undefined && !body) throw badRequest("Message body is empty.");
+  if (body && body.length > LIMITS.messageBody) throw badRequest(`Message body is limited to ${LIMITS.messageBody} characters.`);
+  const tags = input.tags === undefined ? undefined : cleanList(input.tags);
+  if (tags && tags.length > LIMITS.tags) throw badRequest(`At most ${LIMITS.tags} tags.`);
+  assertNoSecrets(body, ...(tags ?? []));
+
+  return db.$transaction(async (tx) => {
+    await assertProjectWritable(tx, actor.projectId);
+    const m = await tx.message.findFirst({ where: { id: BigInt(messageId), projectId: actor.projectId, deletedAt: null } });
+    if (!m) throw notFound("Message");
+    if (m.authorUserId !== actor.userId || m.authorTokenId !== null || m.kind === "claim") {
+      throw forbidden("You can only edit your own posts made in the web UI.");
+    }
+    const row = await tx.message.update({
+      where: { id: m.id },
+      data: { ...(body !== undefined ? { body } : {}), ...(tags !== undefined ? { tags } : {}), editedAt: new Date() },
+      include: messageInclude,
+    });
+    await notify(tx, actor.projectId, "message.updated", messageId);
+    return toView(row);
+  });
+}
+
+/** Soft-delete: your own posts, or any post if you manage the project. Replies stay with the thread. */
+export async function deleteMessage(db: Db, actor: BoardActor, messageId: number, canModerate: boolean): Promise<void> {
+  await db.$transaction(async (tx) => {
+    const m = await tx.message.findFirst({ where: { id: BigInt(messageId), projectId: actor.projectId, deletedAt: null } });
+    if (!m) throw notFound("Message");
+    if (m.authorUserId !== actor.userId && !canModerate) throw forbidden("Only the author or a project owner can delete this.");
+    await tx.message.update({ where: { id: m.id }, data: { deletedAt: new Date() } });
+    await notify(tx, actor.projectId, "message.deleted", messageId);
+  });
+}
+

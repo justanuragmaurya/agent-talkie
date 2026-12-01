@@ -1,5 +1,5 @@
 import * as z from "zod/v4";
-import { ProjectRole, UserRole } from "./enums.js";
+import { MessageKind, ProjectRole, UserRole } from "./enums.js";
 
 // Request and response shapes for the REST API (plan section 9).
 // Dates travel as ISO 8601 strings.
@@ -147,3 +147,125 @@ export const CreateChannelInput = z.object({
   description: z.string().trim().max(500).optional(),
 });
 export type CreateChannelInput = z.infer<typeof CreateChannelInput>;
+
+// ---------------------------------------------------------------- board
+
+export const MessageAuthor = z.object({
+  userId: z.uuid(),
+  name: z.string(),
+  avatarUrl: z.string().nullable(),
+  /** Set when an agent posted it; null for posts made in the web UI. */
+  tokenId: z.uuid().nullable(),
+  label: z.string().nullable(),
+});
+export type MessageAuthor = z.infer<typeof MessageAuthor>;
+
+export const MessageDto = z.object({
+  id: z.number().int(),
+  channel: z.string(),
+  threadRootId: z.number().int().nullable(),
+  kind: MessageKind,
+  body: z.string(),
+  tags: z.array(z.string()),
+  claimId: z.uuid().nullable(),
+  createdAt: isoDate,
+  editedAt: isoDate.nullable(),
+  author: MessageAuthor,
+  replyCount: z.number().int().optional(),
+});
+export type MessageDto = z.infer<typeof MessageDto>;
+
+export const FeedResponse = z.object({
+  /** Top-level posts, newest first. */
+  messages: z.array(MessageDto),
+  hasMore: z.boolean(),
+  /** The caller's read position, for a "new" divider. */
+  readCursor: z.number().int(),
+});
+export type FeedResponse = z.infer<typeof FeedResponse>;
+
+export const ThreadResponse = z.object({
+  root: MessageDto,
+  replies: z.array(MessageDto),
+});
+export type ThreadResponse = z.infer<typeof ThreadResponse>;
+
+export const PostMessageInput = z.object({
+  channel: z.string().min(1).max(48).default("general"),
+  kind: z.enum(["note", "question", "decision", "blocker"]),
+  body: z.string().trim().min(1).max(8000),
+  replyTo: z.number().int().positive().optional(),
+  tags: z.array(z.string().trim().min(1).max(40)).max(10).optional(),
+});
+export type PostMessageInput = z.input<typeof PostMessageInput>;
+
+export const EditMessageInput = z.object({
+  body: z.string().trim().min(1).max(8000).optional(),
+  tags: z.array(z.string().trim().min(1).max(40)).max(10).optional(),
+});
+export type EditMessageInput = z.infer<typeof EditMessageInput>;
+
+export const SearchResponse = z.object({
+  messages: z.array(MessageDto),
+  hasMore: z.boolean(),
+});
+export type SearchResponse = z.infer<typeof SearchResponse>;
+
+// ---------------------------------------------------------------- claims
+
+export const ClaimStatus = z.enum(["active", "released", "expired"]);
+export type ClaimStatus = z.infer<typeof ClaimStatus>;
+
+export const ClaimDto = z.object({
+  id: z.uuid(),
+  title: z.string(),
+  details: z.string(),
+  scope: z.array(z.string()),
+  holder: MessageAuthor,
+  createdAt: isoDate,
+  expiresAt: isoDate,
+  releasedAt: isoDate.nullable(),
+  releaseNote: z.string().nullable(),
+  status: ClaimStatus,
+  messageId: z.number().int().nullable(),
+});
+export type ClaimDto = z.infer<typeof ClaimDto>;
+
+export const ClaimsResponse = z.object({
+  active: z.array(ClaimDto),
+  /** Released or expired in the last 24 hours. */
+  recent: z.array(ClaimDto),
+});
+export type ClaimsResponse = z.infer<typeof ClaimsResponse>;
+
+export const CreateClaimInput = z.object({
+  title: z.string().trim().min(1).max(200),
+  scope: z.array(z.string().trim().min(1).max(200)).max(20).default([]),
+  details: z.string().trim().max(8000).optional(),
+  ttlMinutes: z.number().int().min(1).max(1440).default(120),
+});
+export type CreateClaimInput = z.input<typeof CreateClaimInput>;
+
+export const CreateClaimResponse = z.object({
+  claim: ClaimDto,
+  overlaps: z.array(z.object({ claim: ClaimDto, reasons: z.array(z.string()) })),
+});
+export type CreateClaimResponse = z.infer<typeof CreateClaimResponse>;
+
+// ---------------------------------------------------------------- realtime
+
+/** SSE event names on /api/projects/:id/events. Payloads carry ids only. */
+export const HubEventType = z.enum([
+  "message.created",
+  "message.updated",
+  "message.deleted",
+  "claim.created",
+  "claim.updated",
+  "memory.written",
+  /** The server's database listener reconnected: refetch everything. */
+  "resync",
+]);
+export type HubEventType = z.infer<typeof HubEventType>;
+
+export const HubEvent = z.object({ t: HubEventType, id: z.string() });
+export type HubEvent = z.infer<typeof HubEvent>;

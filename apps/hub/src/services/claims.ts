@@ -15,7 +15,7 @@ export interface ClaimView {
   title: string;
   details: string;
   scope: string[];
-  holder: { userId: string; name: string; tokenId: string | null; label: string | null };
+  holder: { userId: string; name: string; avatarUrl: string | null; tokenId: string | null; label: string | null };
   createdAt: Date;
   expiresAt: Date;
   releasedAt: Date | null;
@@ -31,7 +31,7 @@ export interface Overlap {
 }
 
 const claimInclude = {
-  holderUser: { select: { name: true } },
+  holderUser: { select: { name: true, avatarUrl: true } },
   holderToken: { select: { label: true } },
   messages: { where: { kind: "claim" }, select: { id: true }, take: 1 },
 } satisfies Prisma.ClaimInclude;
@@ -44,7 +44,13 @@ function toView(c: ClaimRow, now = Date.now()): ClaimView {
     title: c.title,
     details: c.details,
     scope: c.scope,
-    holder: { userId: c.holderUserId, name: c.holderUser.name, tokenId: c.holderTokenId, label: c.holderToken?.label ?? null },
+    holder: {
+      userId: c.holderUserId,
+      name: c.holderUser.name,
+      avatarUrl: c.holderUser.avatarUrl,
+      tokenId: c.holderTokenId,
+      label: c.holderToken?.label ?? null,
+    },
     createdAt: c.createdAt,
     expiresAt: c.expiresAt,
     releasedAt: c.releasedAt,
@@ -233,6 +239,13 @@ export async function listClaims(
 }
 
 // ---------------------------------------------------------------- renew / release
+
+/** The claim's project, for access checks on /api/claims/:id routes. */
+export async function claimProject(db: Db, claimId: string): Promise<string> {
+  const c = await db.claim.findUnique({ where: { id: claimId }, select: { projectId: true } });
+  if (!c) throw new HubError(404, "not_found", "Claim not found");
+  return c.projectId;
+}
 
 export async function updateClaim(
   db: Db,

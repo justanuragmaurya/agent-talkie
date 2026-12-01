@@ -2,9 +2,10 @@ import { createApp } from "./app.js";
 import { createGoogleAuth } from "./auth/google.js";
 import { ConfigError, loadConfig } from "./config.js";
 import { createDb } from "./db/client.js";
+import { EventHub } from "./events/listener.js";
 import { createLogger } from "./logger.js";
 
-function main(): void {
+async function main(): Promise<void> {
   let config;
   try {
     config = loadConfig();
@@ -25,7 +26,9 @@ function main(): void {
     // Pre-select the account picker when there is exactly one domain.
     ...(config.ALLOWED_GOOGLE_DOMAINS.length === 1 ? { hostedDomain: config.ALLOWED_GOOGLE_DOMAINS[0] } : {}),
   });
-  const app = createApp({ config, db, logger, google });
+  const events = new EventHub(config.DATABASE_URL, logger);
+  await events.start();
+  const app = createApp({ config, db, logger, google, events });
 
   const server = app.listen(config.PORT, () => {
     logger.info({ port: config.PORT, baseUrl: config.HUB_BASE_URL, version: config.HUB_VERSION }, "hub listening");
@@ -39,6 +42,8 @@ function main(): void {
     // Long-lived SSE connections would keep close() waiting; cap the wait.
     const force = setTimeout(() => process.exit(0), 10_000);
     force.unref();
+    // End live event streams first; they would otherwise hold close() open.
+    void events.stop();
     server.close(() => {
       db.$disconnect().finally(() => process.exit(0));
     });
@@ -48,4 +53,4 @@ function main(): void {
   process.on("SIGINT", () => shutdown("SIGINT"));
 }
 
-main();
+void main();
