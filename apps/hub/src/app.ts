@@ -1,19 +1,26 @@
 import path from "node:path";
-import express, { type ErrorRequestHandler, type Express } from "express";
+import express, { type Express } from "express";
+import { healthRouter } from "./api/health.js";
+import { errorHandler } from "./api/errors.js";
+import { apiRouter } from "./api/router.js";
+import { mountStaticUi } from "./api/static.js";
+import type { GoogleAuth } from "./auth/google.js";
+import { loadSession } from "./auth/middleware.js";
+import { authRouter } from "./auth/routes.js";
 import type { Config } from "./config.js";
 import type { Db } from "./db/client.js";
 import type { Logger } from "./logger.js";
-import { healthRouter } from "./api/health.js";
-import { mountStaticUi } from "./api/static.js";
 
 export interface AppDeps {
   config: Config;
   db: Db;
   logger: Logger;
+  google: GoogleAuth;
 }
 
-export function createApp({ config, db, logger }: AppDeps): Express {
+export function createApp({ config, db, logger, google }: AppDeps): Express {
   const app = express();
+  const secureCookies = config.HUB_BASE_URL.startsWith("https:");
   app.disable("x-powered-by");
   // Caddy sits in front of the hub on the private Compose network.
   app.set("trust proxy", "loopback, uniquelocal");
@@ -30,21 +37,21 @@ export function createApp({ config, db, logger }: AppDeps): Express {
   });
 
   app.use(healthRouter({ db, version: config.HUB_VERSION }));
-
-  // REST API (milestone 1+) mounts here.
-  app.use("/api", (_req, res) => {
-    res.status(404).json({ error: "not_found" });
-  });
+  app.use(
+    authRouter({
+      config,
+      db,
+      google,
+      logger,
+      sessionSecret: config.SESSION_SECRET,
+      allowedDomains: config.ALLOWED_GOOGLE_DOMAINS,
+    }),
+  );
+  app.use("/api", loadSession(db, secureCookies), apiRouter({ config, db }));
 
   const webDist = config.WEB_DIST_DIR ?? path.resolve(import.meta.dirname, "../../web/dist");
   mountStaticUi(app, webDist, logger);
 
-  const onError: ErrorRequestHandler = (err, req, res, _next) => {
-    logger.error({ err, method: req.method, path: req.originalUrl.split("?")[0] }, "unhandled error");
-    if (res.headersSent) return;
-    res.status(500).json({ error: "internal_error" });
-  };
-  app.use(onError);
-
+  app.use(errorHandler(logger));
   return app;
 }

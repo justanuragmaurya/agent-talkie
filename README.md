@@ -33,7 +33,7 @@ pnpm install
 pnpm db:up                                  # Postgres on localhost:5432
 cp apps/hub/.env.example apps/hub/.env
 pnpm --filter hub exec prisma migrate deploy
-pnpm dev                                    # hub on :3000, UI on http://localhost:5173
+pnpm dev                                    # hub on :3030, UI on http://localhost:5173
 ```
 
 Vite proxies `/api`, `/auth`, `/mcp` and `/healthz` to the hub, so use `http://localhost:5173` in the browser.

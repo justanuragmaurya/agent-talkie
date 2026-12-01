@@ -1,15 +1,15 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { startTestDatabase, type TestDatabase } from "./helpers/postgres.js";
+import { createTestDb, type TestDb } from "./helpers/db.js";
 
 // Checks the hand-written parts of the init migration (plan 6.1).
 describe("database schema", () => {
-  let tdb: TestDatabase;
+  let tdb: TestDb;
   let userId: string;
   let projectId: string;
   let channelId: string;
 
   beforeAll(async () => {
-    tdb = await startTestDatabase();
+    tdb = await createTestDb();
     const user = await tdb.db.user.create({
       data: { googleSub: "sub-1", email: "Priya@Example.com", name: "Priya" },
     });
@@ -24,7 +24,7 @@ describe("database schema", () => {
     channelId = channel.id;
   });
   afterAll(async () => {
-    await tdb?.stop();
+    await tdb?.drop();
   });
 
   it("matches emails case-insensitively (citext)", async () => {

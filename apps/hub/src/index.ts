@@ -1,4 +1,5 @@
 import { createApp } from "./app.js";
+import { createGoogleAuth } from "./auth/google.js";
 import { ConfigError, loadConfig } from "./config.js";
 import { createDb } from "./db/client.js";
 import { createLogger } from "./logger.js";
@@ -17,7 +18,14 @@ function main(): void {
 
   const logger = createLogger(config.LOG_LEVEL);
   const db = createDb(config.DATABASE_URL);
-  const app = createApp({ config, db, logger });
+  const google = createGoogleAuth({
+    clientId: config.GOOGLE_CLIENT_ID,
+    clientSecret: config.GOOGLE_CLIENT_SECRET,
+    redirectUri: config.googleRedirectUri,
+    // Pre-select the account picker when there is exactly one domain.
+    ...(config.ALLOWED_GOOGLE_DOMAINS.length === 1 ? { hostedDomain: config.ALLOWED_GOOGLE_DOMAINS[0] } : {}),
+  });
+  const app = createApp({ config, db, logger, google });
 
   const server = app.listen(config.PORT, () => {
     logger.info({ port: config.PORT, baseUrl: config.HUB_BASE_URL, version: config.HUB_VERSION }, "hub listening");

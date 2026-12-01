@@ -17,13 +17,14 @@ export const EnvSchema = z.object({
   /** Built UI to serve. Defaults to apps/web/dist next to this package. */
   WEB_DIST_DIR: z.string().optional(),
 
-  // Milestone 1: Google sign-in and agent tokens. Optional until the auth
-  // routes exist; they will refuse to start without them.
-  GOOGLE_CLIENT_ID: z.string().optional(),
-  GOOGLE_CLIENT_SECRET: z.string().optional(),
-  ALLOWED_GOOGLE_DOMAINS: csv.default([]),
+  // Google sign-in (plan 7.1, 7.2)
+  GOOGLE_CLIENT_ID: z.string().min(1),
+  GOOGLE_CLIENT_SECRET: z.string().min(1),
+  /** Workspace domains allowed to sign in; checked against the ID token's `hd`. */
+  ALLOWED_GOOGLE_DOMAINS: csv.pipe(z.array(z.string()).min(1, "List at least one domain")),
   BOOTSTRAP_ADMIN_EMAIL: z.email().optional(),
-  SESSION_SECRET: z.string().min(32).optional(),
+  /** Signs the short-lived OAuth state cookie. Generate with `openssl rand -hex 32`. */
+  SESSION_SECRET: z.string().min(32, "Must be at least 32 characters; generate one with `openssl rand -hex 32`"),
   TOKEN_TTL_DAYS: z.coerce.number().int().positive().default(90),
 
   // Milestone 4: memory search.
@@ -43,6 +44,8 @@ export type Config = Env & {
   hubHost: string;
   /** Full URL of the MCP endpoint, the protected resource for bearer auth. */
   mcpUrl: string;
+  /** Where Google sends the browser back after sign-in. */
+  googleRedirectUri: string;
 };
 
 export class ConfigError extends Error {}
@@ -60,5 +63,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     HUB_BASE_URL: base.origin,
     hubHost: base.host,
     mcpUrl: new URL("/mcp", base).toString(),
+    googleRedirectUri: new URL("/auth/google/callback", base).toString(),
   };
 }
