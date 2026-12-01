@@ -3,7 +3,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { Navigate, createBrowserRouter } from "react-router";
 import { RouterProvider } from "react-router/dom";
-import { Layout } from "./components/Layout";
+import { AppShell } from "./components/AppShell";
 import { RequireAuth } from "./components/RequireAuth";
 import { isUnauthorized } from "./lib/api";
 import { NotFound } from "./pages/NotFound";
@@ -30,7 +30,7 @@ const router = createBrowserRouter([
     element: <RequireAuth />,
     children: [
       {
-        element: <Layout />,
+        element: <AppShell />,
         children: [
           { index: true, element: <Projects /> },
           {

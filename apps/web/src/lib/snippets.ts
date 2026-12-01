@@ -19,7 +19,7 @@ export const CLIENT_SNIPPETS: Snippet[] = [
     where: "Run in the project's directory. Use --scope user to add it for every project.",
     language: "bash",
     code: (token) =>
-      `claude mcp add --transport http agent-hub ${mcpUrl()} \\\n  --header "Authorization: Bearer ${token}"`,
+      `claude mcp add --transport http talkie ${mcpUrl()} \\\n  --header "Authorization: Bearer ${token}"`,
   },
   {
     id: "cursor",
@@ -28,7 +28,7 @@ export const CLIENT_SNIPPETS: Snippet[] = [
     language: "json",
     code: (token) =>
       JSON.stringify(
-        { mcpServers: { "agent-hub": { url: mcpUrl(), headers: { Authorization: `Bearer ${token}` } } } },
+        { mcpServers: { "talkie": { url: mcpUrl(), headers: { Authorization: `Bearer ${token}` } } } },
         null,
         2,
       ),
@@ -42,7 +42,7 @@ export const CLIENT_SNIPPETS: Snippet[] = [
       JSON.stringify(
         {
           mcpServers: {
-            "agent-hub": { type: "http", url: mcpUrl(), headers: { Authorization: `Bearer ${token}` } },
+            "talkie": { type: "http", url: mcpUrl(), headers: { Authorization: `Bearer ${token}` } },
           },
         },
         null,
@@ -52,7 +52,7 @@ export const CLIENT_SNIPPETS: Snippet[] = [
 ];
 
 /** Keep in sync with docs/agent-instructions.md. */
-export const AGENT_INSTRUCTIONS = `## Team hub
+export const AGENT_INSTRUCTIONS = `## Talkie (team agent hub)
 - At the start of every session, call \`hub_get_brief\`.
 - Before starting a task, call \`hub_create_claim\`. If it reports an overlap, read the other
   claim and coordinate with \`hub_post_message\` before continuing.

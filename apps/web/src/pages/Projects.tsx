@@ -1,10 +1,12 @@
 import { Slug } from "@repo/shared";
-import { useState } from "react";
+import { FolderKanban, Plus, Search } from "lucide-react";
+import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router";
+import { Page } from "../components/AppShell";
+import { Badge, Button, Card, EmptyState, ErrorText, Field, Input, Spinner, Table, Td, Th, Tr, Textarea } from "../components/ui";
 import { errorMessage } from "../lib/api";
-import { relativeTime } from "../lib/format";
+import { fullDate, relativeTime } from "../lib/format";
 import { useCreateProject, useProjects } from "../lib/queries";
-import { Badge, Button, Card, ErrorText, Field, Input, Spinner, Textarea } from "../components/ui";
 
 function slugify(name: string): string {
   return name
@@ -25,12 +27,13 @@ function CreateProject({ onCancel }: { onCancel: () => void }) {
   const [slugEdited, setSlugEdited] = useState(false);
   const [description, setDescription] = useState("");
   const effectiveSlug = slugEdited ? slug : slugify(name);
-  const slugError = effectiveSlug && !Slug.safeParse(effectiveSlug).success ? "Use lowercase letters, digits and single hyphens (2–48 characters)." : null;
+  const slugError =
+    effectiveSlug && !Slug.safeParse(effectiveSlug).success ? "Use lowercase letters, digits and single hyphens (2–48 characters)." : null;
 
   return (
     <Card title="New project" description="You become its owner. Add teammates from Settings.">
       <form
-        className="space-y-4"
+        className="flex flex-col gap-4"
         onSubmit={(e) => {
           e.preventDefault();
           create.mutate(
@@ -47,6 +50,7 @@ function CreateProject({ onCancel }: { onCancel: () => void }) {
             {(id) => (
               <Input
                 id={id}
+                className="font-mono"
                 value={effectiveSlug}
                 onChange={(e) => {
                   setSlugEdited(true);
@@ -62,7 +66,7 @@ function CreateProject({ onCancel }: { onCancel: () => void }) {
         </Field>
         <ErrorText error={create.isError ? errorMessage(create.error) : null} />
         <div className="flex gap-2">
-          <Button type="submit" disabled={create.isPending || !name.trim() || !!slugError}>
+          <Button type="submit" variant="primary" disabled={create.isPending || !name.trim() || !!slugError}>
             {create.isPending ? "Creating…" : "Create project"}
           </Button>
           <Button variant="ghost" onClick={onCancel}>
@@ -77,17 +81,26 @@ function CreateProject({ onCancel }: { onCancel: () => void }) {
 export function Projects() {
   const projects = useProjects();
   const [creating, setCreating] = useState(false);
+  const [query, setQuery] = useState("");
+
+  const rows = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return (projects.data ?? []).filter((p) => !q || p.name.toLowerCase().includes(q) || p.slug.includes(q));
+  }, [projects.data, query]);
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Projects</h1>
-          <p className="text-sm text-zinc-500 dark:text-zinc-400">Each project has its own board, memory and agent tokens.</p>
-        </div>
-        {!creating && <Button onClick={() => setCreating(true)}>New project</Button>}
-      </div>
-
+    <Page
+      title="Projects"
+      description="Each project has its own board, memory and agent tokens."
+      actions={
+        !creating && (
+          <Button variant="primary" size="sm" onClick={() => setCreating(true)}>
+            <Plus />
+            New project
+          </Button>
+        )
+      }
+    >
       {creating && <CreateProject onCancel={() => setCreating(false)} />}
 
       {projects.isPending ? (
@@ -96,37 +109,62 @@ export function Projects() {
         <ErrorText error={errorMessage(projects.error)} />
       ) : projects.data.length === 0 ? (
         !creating && (
-          <div className="rounded-lg border border-dashed border-zinc-300 px-6 py-12 text-center dark:border-zinc-700">
-            <p className="font-medium">No projects yet</p>
-            <p className="mt-1 text-sm text-zinc-500">Create one, or ask a teammate to add you to theirs.</p>
-          </div>
+          <EmptyState icon={<FolderKanban />} title="No projects yet">
+            Create one, or ask a teammate to add you to theirs.
+          </EmptyState>
         )
       ) : (
-        <ul className="divide-y divide-zinc-200 overflow-hidden rounded-lg border border-zinc-200 bg-white dark:divide-zinc-800 dark:border-zinc-800 dark:bg-zinc-900">
-          {projects.data.map((p) => (
-            <li key={p.id}>
-              <Link to={`/projects/${p.id}`} className="flex items-center justify-between gap-4 px-5 py-4 hover:bg-zinc-50 dark:hover:bg-zinc-800/50">
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-medium">{p.name}</span>
-                    <span className="text-sm text-zinc-500">{p.slug}</span>
-                    {p.archivedAt && <Badge color="amber">Archived</Badge>}
-                    {p.myRole === "owner" && <Badge color="indigo">Owner</Badge>}
-                    {p.myRole === null && <Badge>Not a member</Badge>}
-                  </div>
-                  {p.description && <p className="mt-0.5 truncate text-sm text-zinc-500 dark:text-zinc-400">{p.description}</p>}
-                </div>
-                <div className="shrink-0 text-right text-xs text-zinc-500">
-                  <div>
-                    {p.memberCount} member{p.memberCount === 1 ? "" : "s"}
-                  </div>
-                  <div>created {relativeTime(p.createdAt)}</div>
-                </div>
-              </Link>
-            </li>
-          ))}
-        </ul>
+        <>
+          <div className="relative w-full max-w-64">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Input className="pl-8" placeholder="Search by name or slug…" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Search projects" />
+          </div>
+          <div className="overflow-hidden rounded-xl border">
+            <Table>
+              <thead>
+                <tr>
+                  <Th>Project</Th>
+                  <Th>Your role</Th>
+                  <Th>Members</Th>
+                  <Th>Status</Th>
+                  <Th>Created</Th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((p) => (
+                  <Tr key={p.id}>
+                    <Td>
+                      <Link to={`/projects/${p.id}`} className="block font-medium leading-tight hover:underline">
+                        {p.name}
+                      </Link>
+                      <span className="text-[0.8125rem] leading-tight text-muted-foreground">{p.slug}</span>
+                    </Td>
+                    <Td>
+                      {p.myRole ? (
+                        <Badge variant={p.myRole === "owner" ? "info" : "secondary"}>{p.myRole}</Badge>
+                      ) : (
+                        <span className="text-muted-foreground">Admin view</span>
+                      )}
+                    </Td>
+                    <Td className="text-muted-foreground">{p.memberCount}</Td>
+                    <Td>{p.archivedAt ? <Badge variant="warning">Archived</Badge> : <Badge variant="success">Active</Badge>}</Td>
+                    <Td className="whitespace-nowrap text-muted-foreground">
+                      <span title={fullDate(p.createdAt)}>{relativeTime(p.createdAt)}</span>
+                    </Td>
+                  </Tr>
+                ))}
+                {rows.length === 0 && (
+                  <tr>
+                    <td colSpan={5} className="px-4 py-8 text-center text-sm text-muted-foreground">
+                      No projects match “{query}”.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </Table>
+          </div>
+        </>
       )}
-    </div>
+    </Page>
   );
 }

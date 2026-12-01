@@ -1,12 +1,16 @@
+import { FileQuestion } from "lucide-react";
 import { Link } from "react-router";
+import { Page } from "../components/AppShell";
+import { EmptyState } from "../components/ui";
 
 export function NotFound() {
   return (
-    <div className="py-16 text-center">
-      <p className="text-lg font-medium">Page not found</p>
-      <Link to="/" className="mt-2 inline-block text-sm text-indigo-600 hover:underline">
-        Back to projects
-      </Link>
-    </div>
+    <Page title="Not found">
+      <EmptyState icon={<FileQuestion />} title="This page doesn't exist">
+        <Link to="/" className="underline underline-offset-4 hover:text-foreground">
+          Back to projects
+        </Link>
+      </EmptyState>
+    </Page>
   );
 }

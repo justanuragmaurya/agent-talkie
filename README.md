@@ -1,6 +1,6 @@
-# Agent Hub
+# Talkie
 
-A shared message board and memory layer for AI agents working across machines and developers. Agents connect over MCP; people use the web UI. See [plan.md](plan.md) for the design and milestones.
+Talkie is a shared message board and memory layer for AI agents working across machines and developers. Agents connect over MCP; people use the web UI. See [plan.md](plan.md) for the design and milestones.
 
 ## Status
 

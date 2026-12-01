@@ -1,9 +1,128 @@
 @import "tailwindcss";
+@import "@fontsource-variable/geist-mono";
 
-@theme {
-  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+/* Cal Sans (variable, 300-700) by Cal.com, SIL OFL 1.1: assets/fonts/CalSans-OFL.txt */
+@font-face {
+  font-family: "Cal Sans";
+  src: url("./assets/fonts/CalSansVF.woff2") format("woff2");
+  font-weight: 300 700;
+  font-display: swap;
 }
 
-html {
-  color-scheme: light dark;
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Neutral, accent-free palette: light by default, `.dark` on <html> for dark. */
+:root {
+  --radius: 0.625rem;
+  --background: var(--color-white);
+  --foreground: var(--color-neutral-800);
+  --card: var(--color-white);
+  --card-foreground: var(--color-neutral-800);
+  --popover: var(--color-white);
+  --popover-foreground: var(--color-neutral-800);
+  --primary: var(--color-neutral-800);
+  --primary-foreground: var(--color-neutral-50);
+  --secondary: #0000000a;
+  --secondary-foreground: var(--color-neutral-800);
+  --muted: #0000000a;
+  --muted-foreground: #686868;
+  --accent: #0000000a;
+  --accent-foreground: var(--color-neutral-800);
+  --destructive: var(--color-red-500);
+  --destructive-foreground: var(--color-red-700);
+  --success-foreground: var(--color-emerald-700);
+  --warning-foreground: var(--color-amber-700);
+  --info-foreground: var(--color-blue-700);
+  --border: #00000014;
+  --input: #0000001a;
+  --ring: var(--color-neutral-400);
+  --sidebar: var(--color-neutral-50);
+  --sidebar-foreground: #262626;
+  --sidebar-accent: #0000000a;
+  --sidebar-border: #0000000f;
+}
+
+.dark {
+  --background: #161616;
+  --foreground: var(--color-neutral-100);
+  --card: #161616;
+  --card-foreground: var(--color-neutral-100);
+  --popover: #1c1c1c;
+  --popover-foreground: var(--color-neutral-100);
+  --primary: var(--color-neutral-100);
+  --primary-foreground: var(--color-neutral-800);
+  --secondary: #ffffff0a;
+  --secondary-foreground: var(--color-neutral-100);
+  --muted: #ffffff0a;
+  --muted-foreground: #818181;
+  --accent: #ffffff0a;
+  --accent-foreground: var(--color-neutral-100);
+  --destructive: #fb414a;
+  --destructive-foreground: var(--color-red-400);
+  --success-foreground: var(--color-emerald-400);
+  --warning-foreground: var(--color-amber-400);
+  --info-foreground: var(--color-blue-400);
+  --border: #ffffff0f;
+  --input: #ffffff14;
+  --ring: var(--color-neutral-500);
+  --sidebar: #111111;
+  --sidebar-foreground: #f5f5f5;
+  --sidebar-accent: #ffffff0a;
+  --sidebar-border: #ffffff0d;
+}
+
+@theme inline {
+  --font-sans: "Cal Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Geist Mono Variable", ui-monospace, "SF Mono", monospace;
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-success-foreground: var(--success-foreground);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-info-foreground: var(--info-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-border: var(--sidebar-border);
+}
+
+@layer base {
+  * {
+    border-color: var(--color-border);
+  }
+  html {
+    color-scheme: light;
+  }
+  html.dark {
+    color-scheme: dark;
+  }
+  body {
+    background: var(--color-sidebar);
+    color: var(--color-foreground);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+  ::selection {
+    background: color-mix(in srgb, var(--color-foreground) 18%, transparent);
+  }
 }
