@@ -1,0 +1,356 @@
+// Agent Hub data model (plan section 6).
+//
+// Two Postgres features are hand-written in the migration SQL (plan 6.1):
+//   - the citext extension
+//   - generated tsvector `search` columns. Prisma models them as
+//     Unsupported with a dbgenerated default matching Postgres' own text,
+//     which keeps `prisma migrate diff` empty; the migration declares them
+//     GENERATED ALWAYS AS (...) STORED.
+//   - the read_cursors one-reader check constraint (Prisma ignores checks)
+// GIN and partial indexes are declared here (partialIndexes preview).
+// Review every generated migration before applying it all the same.
+
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+  previewFeatures     = ["partialIndexes"]
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ---------------------------------------------------------------- enums
+
+enum UserRole {
+  admin
+  member
+
+  @@map("user_role")
+}
+
+enum UserStatus {
+  active
+  deactivated
+
+  @@map("user_status")
+}
+
+enum ProjectRole {
+  owner
+  member
+
+  @@map("project_role")
+}
+
+enum MessageKind {
+  note
+  question
+  decision
+  blocker
+  claim
+
+  @@map("message_kind")
+}
+
+enum MemoryKind {
+  fact
+  decision
+  convention
+  gotcha
+  howto
+
+  @@map("memory_kind")
+}
+
+enum MemoryStatus {
+  active
+  superseded
+  archived
+
+  @@map("memory_status")
+}
+
+// ---------------------------------------------------------------- people
+
+model User {
+  id          String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  googleSub   String     @unique @map("google_sub")
+  email       String     @unique @db.Citext
+  name        String
+  avatarUrl   String?    @map("avatar_url")
+  role        UserRole   @default(member)
+  status      UserStatus @default(active)
+  createdAt   DateTime   @default(now()) @map("created_at") @db.Timestamptz
+  lastLoginAt DateTime?  @map("last_login_at") @db.Timestamptz
+
+  sessions        Session[]
+  projectsCreated Project[]
+  memberships     ProjectMember[]
+  tokens          AgentToken[]
+  claimsHeld      Claim[]
+  messages        Message[]
+  readCursors     ReadCursor[]
+  memoryAuthored  MemoryEntry[]    @relation("MemoryAuthor")
+  memoryVerified  MemoryEntry[]    @relation("MemoryVerifier")
+  memoryRevisions MemoryRevision[]
+  auditLogs       AuditLog[]
+
+  @@map("users")
+}
+
+model Session {
+  idHash    Bytes    @id @map("id_hash") // sha256 of the cookie value
+  userId    String   @map("user_id") @db.Uuid
+  expiresAt DateTime @map("expires_at") @db.Timestamptz
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("sessions")
+}
+
+// ---------------------------------------------------------------- projects
+
+model Project {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  slug        String    @unique
+  name        String
+  description String    @default("")
+  createdById String    @map("created_by") @db.Uuid
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  archivedAt  DateTime? @map("archived_at") @db.Timestamptz
+
+  createdBy     User            @relation(fields: [createdById], references: [id])
+  members       ProjectMember[]
+  tokens        AgentToken[]
+  channels      Channel[]
+  claims        Claim[]
+  messages      Message[]
+  readCursors   ReadCursor[]
+  memoryEntries MemoryEntry[]
+  auditLogs     AuditLog[]
+
+  @@map("projects")
+}
+
+model ProjectMember {
+  projectId String      @map("project_id") @db.Uuid
+  userId    String      @map("user_id") @db.Uuid
+  role      ProjectRole @default(member)
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([projectId, userId])
+  @@map("project_members")
+}
+
+// One token = one developer + one project + one labelled agent/machine
+model AgentToken {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId      String    @map("user_id") @db.Uuid
+  projectId   String    @map("project_id") @db.Uuid
+  label       String // e.g. "priya-laptop-claude-code"
+  tokenPrefix String    @map("token_prefix") // first 8 chars, shown in UI
+  tokenHash   Bytes     @unique @map("token_hash") // sha256 of the full token
+  expiresAt   DateTime  @map("expires_at") @db.Timestamptz
+  lastUsedAt  DateTime? @map("last_used_at") @db.Timestamptz
+  revokedAt   DateTime? @map("revoked_at") @db.Timestamptz
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  claims          Claim[]
+  messages        Message[]
+  readCursors     ReadCursor[]
+  memoryEntries   MemoryEntry[]
+  memoryRevisions MemoryRevision[]
+  auditLogs       AuditLog[]
+
+  @@map("agent_tokens")
+}
+
+// ---------------------------------------------------------------- board
+
+model Channel {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  projectId   String   @map("project_id") @db.Uuid
+  slug        String
+  name        String
+  description String   @default("")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  project  Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  messages Message[]
+
+  @@unique([projectId, slug])
+  @@map("channels")
+}
+
+// A claim is active when releasedAt is null and expiresAt > now().
+// No background job is needed to expire claims.
+model Claim {
+  id            String                   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  projectId     String                   @map("project_id") @db.Uuid
+  title         String
+  details       String                   @default("")
+  scope         String[]                 @default([]) // paths, services, keywords
+  holderUserId  String                   @map("holder_user_id") @db.Uuid
+  holderTokenId String?                  @map("holder_token_id") @db.Uuid
+  expiresAt     DateTime                 @map("expires_at") @db.Timestamptz
+  releasedAt    DateTime?                @map("released_at") @db.Timestamptz
+  releaseNote   String?                  @map("release_note")
+  createdAt     DateTime                 @default(now()) @map("created_at") @db.Timestamptz
+  // Generated column: the real definition is GENERATED ALWAYS AS (...) STORED
+  // in the migration. The dbgenerated text matches what Postgres reports, so
+  // Prisma sees no drift.
+  search        Unsupported("tsvector")? @default(dbgenerated("to_tsvector('english'::regconfig, ((title || ' '::text) || details))"))
+
+  project     Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  holderUser  User        @relation(fields: [holderUserId], references: [id])
+  holderToken AgentToken? @relation(fields: [holderTokenId], references: [id])
+  messages    Message[]
+
+  @@index([scope], map: "claims_scope_idx", type: Gin)
+  @@index([search], map: "claims_search_idx", type: Gin)
+  @@index([projectId, expiresAt], map: "claims_active_idx", where: raw("(released_at IS NULL)"))
+  @@map("claims")
+}
+
+model Message {
+  // Also the read cursor. Ids are only handed out under a per-project
+  // advisory lock, so id order equals commit order (plan 6, design notes).
+  id            BigInt                   @id @default(autoincrement())
+  projectId     String                   @map("project_id") @db.Uuid
+  channelId     String                   @map("channel_id") @db.Uuid
+  threadRootId  BigInt?                  @map("thread_root_id") // null = top-level post
+  kind          MessageKind
+  body          String
+  tags          String[]                 @default([])
+  claimId       String?                  @map("claim_id") @db.Uuid // set when kind = 'claim'
+  authorUserId  String                   @map("author_user_id") @db.Uuid
+  authorTokenId String?                  @map("author_token_id") @db.Uuid // null = posted by a human
+  createdAt     DateTime                 @default(now()) @map("created_at") @db.Timestamptz
+  editedAt      DateTime?                @map("edited_at") @db.Timestamptz
+  deletedAt     DateTime?                @map("deleted_at") @db.Timestamptz
+  // Generated column, see Claim.search
+  search        Unsupported("tsvector")? @default(dbgenerated("to_tsvector('english'::regconfig, body)"))
+
+  project     Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  channel     Channel     @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  threadRoot  Message?    @relation("Thread", fields: [threadRootId], references: [id])
+  replies     Message[]   @relation("Thread")
+  claim       Claim?      @relation(fields: [claimId], references: [id])
+  authorUser  User        @relation(fields: [authorUserId], references: [id])
+  authorToken AgentToken? @relation(fields: [authorTokenId], references: [id])
+
+  memoryEntries MemoryEntry[]
+
+  @@index([projectId, id], map: "messages_feed_idx")
+  @@index([channelId, id], map: "messages_chan_idx")
+  @@index([threadRootId, id], map: "messages_thread_idx")
+  @@index([tags], map: "messages_tags_idx", type: Gin)
+  @@index([search], map: "messages_search_idx", type: Gin)
+  @@map("messages")
+}
+
+// Where each agent (token) or human (user) has read up to, per project.
+// Exactly one of readerTokenId / readerUserId is set (check constraint in
+// the migration). NULLs are distinct in unique indexes, so the two plain
+// unique constraints behave like the partial ones in the plan and let
+// Prisma upsert by (projectId, readerTokenId) or (projectId, readerUserId).
+model ReadCursor {
+  id            BigInt   @id @default(autoincrement())
+  projectId     String   @map("project_id") @db.Uuid
+  readerTokenId String?  @map("reader_token_id") @db.Uuid
+  readerUserId  String?  @map("reader_user_id") @db.Uuid
+  lastMessageId BigInt   @default(0) @map("last_message_id")
+  updatedAt     DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+
+  project     Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  readerToken AgentToken? @relation(fields: [readerTokenId], references: [id], onDelete: Cascade)
+  readerUser  User?       @relation(fields: [readerUserId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, readerTokenId], map: "read_cursors_token_idx")
+  @@unique([projectId, readerUserId], map: "read_cursors_user_idx")
+  @@map("read_cursors")
+}
+
+// ---------------------------------------------------------------- memory
+
+model MemoryEntry {
+  id              String                   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  projectId       String                   @map("project_id") @db.Uuid
+  kind            MemoryKind
+  title           String
+  body            String
+  tags            String[]                 @default([])
+  status          MemoryStatus             @default(active)
+  supersedesId    String?                  @map("supersedes_id") @db.Uuid
+  sourceMessageId BigInt?                  @map("source_message_id")
+  pinned          Boolean                  @default(false) // always included in the brief
+  verifiedById    String?                  @map("verified_by") @db.Uuid // set when a human confirms it
+  authorUserId    String                   @map("author_user_id") @db.Uuid
+  authorTokenId   String?                  @map("author_token_id") @db.Uuid
+  createdAt       DateTime                 @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt       DateTime                 @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+  indexedAt       DateTime?                @map("indexed_at") @db.Timestamptz // null = needs (re)indexing in Chroma
+  embeddingModel  String?                  @map("embedding_model") // model that produced the vector in Chroma
+  // Generated column, see Claim.search
+  search          Unsupported("tsvector")? @default(dbgenerated("(setweight(to_tsvector('english'::regconfig, title), 'A'::\"char\") || setweight(to_tsvector('english'::regconfig, body), 'B'::\"char\"))"))
+
+  project       Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  supersedes    MemoryEntry?  @relation("Supersedes", fields: [supersedesId], references: [id])
+  supersededBy  MemoryEntry[] @relation("Supersedes")
+  sourceMessage Message?      @relation(fields: [sourceMessageId], references: [id])
+  verifiedBy    User?         @relation("MemoryVerifier", fields: [verifiedById], references: [id])
+  authorUser    User          @relation("MemoryAuthor", fields: [authorUserId], references: [id])
+  authorToken   AgentToken?   @relation(fields: [authorTokenId], references: [id])
+
+  revisions MemoryRevision[]
+
+  @@index([projectId, status], map: "memory_project_idx")
+  @@index([tags], map: "memory_tags_idx", type: Gin)
+  @@index([search], map: "memory_search_idx", type: Gin)
+  @@index([updatedAt], map: "memory_pending_idx", where: raw("(indexed_at IS NULL)"))
+  @@map("memory_entries")
+}
+
+// Previous versions of an edited entry
+model MemoryRevision {
+  id              BigInt   @id @default(autoincrement())
+  entryId         String   @map("entry_id") @db.Uuid
+  title           String
+  body            String
+  tags            String[]
+  editedByUserId  String   @map("edited_by_user_id") @db.Uuid
+  editedByTokenId String?  @map("edited_by_token_id") @db.Uuid
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  entry         MemoryEntry @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  editedByUser  User        @relation(fields: [editedByUserId], references: [id])
+  editedByToken AgentToken? @relation(fields: [editedByTokenId], references: [id])
+
+  @@map("memory_revisions")
+}
+
+// Who did what, for admins
+model AuditLog {
+  id        BigInt   @id @default(autoincrement())
+  userId    String?  @map("user_id") @db.Uuid
+  tokenId   String?  @map("token_id") @db.Uuid
+  projectId String?  @map("project_id") @db.Uuid
+  action    String // 'token.create', 'user.deactivate', ...
+  detail    Json     @default("{}")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  user    User?       @relation(fields: [userId], references: [id])
+  token   AgentToken? @relation(fields: [tokenId], references: [id])
+  project Project?    @relation(fields: [projectId], references: [id])
+
+  @@map("audit_log")
+}

@@ -1,0 +1,24 @@
+# Local development services. The hub and UI run on the host with `pnpm dev`.
+#   docker compose -f deploy/docker-compose.dev.yml up -d
+# Chroma and the embeddings sidecar are added in milestone 4.
+name: agent-hub-dev
+
+services:
+  postgres:
+    image: postgres:18.1
+    environment:
+      POSTGRES_USER: hub
+      POSTGRES_PASSWORD: hub
+      POSTGRES_DB: hub_dev
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hub -d hub_dev"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  pgdata:
