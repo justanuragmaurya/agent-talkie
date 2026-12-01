@@ -3,6 +3,7 @@ import type { Express } from "express";
 import request, { type Response } from "supertest";
 import { expect } from "vitest";
 import { createApp } from "../../src/app.js";
+import type { AgentTokenVerifier } from "../../src/auth/agentTokens.js";
 import { type Config, loadConfig } from "../../src/config.js";
 import type { Db } from "../../src/db/client.js";
 import { createLogger } from "../../src/logger.js";
@@ -23,9 +24,14 @@ export function testConfig(databaseUrl: string, overrides: Record<string, string
   });
 }
 
-export function createTestApp(db: Db, google: FakeGoogle, overrides: Record<string, string> = {}): Express {
+export function createTestApp(
+  db: Db,
+  google: FakeGoogle,
+  overrides: Record<string, string> = {},
+  extra: { tokenVerifier?: AgentTokenVerifier } = {},
+): Express {
   const config = testConfig("postgres://unused", overrides);
-  return createApp({ config, db, google: google.google, logger: createLogger("silent") });
+  return createApp({ config, db, google: google.google, logger: createLogger("silent"), ...extra });
 }
 
 export type Agent = ReturnType<typeof request.agent>;

@@ -125,3 +125,25 @@ export type SignInError = z.infer<typeof SignInError>;
 
 /** Header every mutating REST request must carry (plan 7.2). */
 export const CSRF_HEADER = "X-Hub-CSRF";
+
+// ---------------------------------------------------------------- channels
+
+export const Channel = z.object({
+  id: z.uuid(),
+  slug: z.string(),
+  name: z.string(),
+  description: z.string(),
+  createdAt: isoDate,
+});
+export type Channel = z.infer<typeof Channel>;
+
+export const CreateChannelInput = z.object({
+  slug: z
+    .string()
+    .min(2)
+    .max(48)
+    .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "Use lowercase letters, digits and single hyphens"),
+  name: z.string().trim().min(1).max(100),
+  description: z.string().trim().max(500).optional(),
+});
+export type CreateChannelInput = z.infer<typeof CreateChannelInput>;

@@ -152,3 +152,19 @@ describe("members", () => {
     expect(row.revokedAt).not.toBeNull();
   });
 });
+
+describe("channels", () => {
+  it("lists general by default and lets members add channels", async () => {
+    const p = await newProject("Channels");
+    await owner.post(`/api/projects/${p.id}/members`).set(csrf).send({ email: "member@example.com" });
+    expect((await member.get(`/api/projects/${p.id}/channels`)).body.map((c: { slug: string }) => c.slug)).toEqual(["general"]);
+
+    const created = await member.post(`/api/projects/${p.id}/channels`).set(csrf).send({ slug: "envs", name: "Envs" });
+    expect(created.status).toBe(201);
+    expect(created.body).toMatchObject({ slug: "envs", name: "Envs", description: "" });
+    expect((await member.post(`/api/projects/${p.id}/channels`).set(csrf).send({ slug: "envs", name: "Again" })).status).toBe(409);
+    expect((await member.post(`/api/projects/${p.id}/channels`).set(csrf).send({ slug: "Bad Slug", name: "x" })).status).toBe(400);
+    expect((await outsider.get(`/api/projects/${p.id}/channels`)).status).toBe(404);
+  });
+});
+

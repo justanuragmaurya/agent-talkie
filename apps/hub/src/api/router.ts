@@ -2,6 +2,8 @@ import express, { Router } from "express";
 import * as z from "zod/v4";
 import {
   AddMemberInput,
+  type Channel,
+  CreateChannelInput,
   CreateProjectInput,
   CreateTokenInput,
   type Me,
@@ -13,6 +15,8 @@ import type { Config } from "../config.js";
 import type { Db } from "../db/client.js";
 import { notFound } from "../errors.js";
 import type { User } from "../generated/prisma/client.js";
+import { projectAccess } from "../services/access.js";
+import * as boardService from "../services/board.js";
 import * as projects from "../services/projects.js";
 import * as tokens from "../services/tokens.js";
 import { uuidParam } from "./params.js";
@@ -68,6 +72,25 @@ export function apiRouter({ config, db }: { config: Config; db: Db }): Router {
   r.delete("/projects/:id/members/:userId", async (req, res) => {
     await projects.removeMember(db, me(req), uuidParam(req, "id", "Project"), uuidParam(req, "userId", "Member"));
     res.status(204).end();
+  });
+
+  // Channels
+  const channelJson = (c: Awaited<ReturnType<typeof boardService.listChannels>>[number]): Channel => ({
+    id: c.id,
+    slug: c.slug,
+    name: c.name,
+    description: c.description,
+    createdAt: c.createdAt.toISOString(),
+  });
+  r.get("/projects/:id/channels", async (req, res) => {
+    const access = await projectAccess(db, me(req), uuidParam(req, "id", "Project"));
+    res.json((await boardService.listChannels(db, access.project.id)).map(channelJson));
+  });
+  r.post("/projects/:id/channels", async (req, res) => {
+    // Any member may add a channel (plan 7.4: post, reply, claim).
+    const access = await projectAccess(db, me(req), uuidParam(req, "id", "Project"));
+    const input = CreateChannelInput.parse(req.body);
+    res.status(201).json(channelJson(await boardService.createChannel(db, access.project.id, input)));
   });
 
   // Agent tokens
