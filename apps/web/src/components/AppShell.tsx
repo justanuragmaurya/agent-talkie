@@ -179,6 +179,7 @@ export function Page({
   description,
   actions,
   children,
+  fill,
 }: {
   title: string;
   /** Parent levels shown before the title, e.g. the project name. */
@@ -186,6 +187,8 @@ export function Page({
   description?: ReactNode;
   actions?: ReactNode;
   children: ReactNode;
+  /** Content fills the viewport height (chat), with no page scroll. */
+  fill?: boolean;
 }) {
   const { toggle } = useContext(SidebarContext);
   const [theme, toggleTheme] = useTheme();
@@ -215,7 +218,7 @@ export function Page({
           </Button>
         </div>
       </header>
-      <div className="flex flex-1 flex-col gap-4 px-3 pb-8 sm:px-4">
+      <div className={cx("flex flex-1 flex-col gap-4 px-3 sm:px-4", fill ? "min-h-0 pb-3" : "pb-8")}>
         {description && <p className="-mt-1 text-sm text-muted-foreground">{description}</p>}
         {children}
       </div>

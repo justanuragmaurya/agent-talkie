@@ -167,7 +167,8 @@ export function useFeed(projectId: string, filters: FeedFilters) {
     queryKey: boardKeys.feed(projectId, filters),
     initialPageParam: undefined as number | undefined,
     queryFn: ({ pageParam }) => {
-      const qs = new URLSearchParams({ limit: "40" });
+      // Chat view: replies inline with quotes (see ChatView).
+      const qs = new URLSearchParams({ limit: "50", replies: "true" });
       if (filters.channel) qs.set("channel", filters.channel);
       if (filters.kinds?.length) qs.set("kinds", filters.kinds.join(","));
       if (filters.author) qs.set("author", filters.author);
