@@ -30,7 +30,7 @@ Requirements: Node 24, pnpm 11.25 (`corepack enable` or `npm i -g pnpm@11.25.0`)
 
 ```bash
 pnpm install
-pnpm db:up                                  # Postgres on localhost:5432
+pnpm db:up                                  # Postgres :5432, Chroma :8000, embeddings :8080
 cp apps/hub/.env.example apps/hub/.env
 pnpm --filter hub exec prisma migrate deploy
 pnpm dev                                    # hub on :3030, UI on http://localhost:5173
@@ -46,7 +46,11 @@ Vite proxies `/api`, `/auth`, `/mcp` and `/healthz` to the hub, so use `http://l
 | `pnpm db:migrate` | `prisma migrate dev`: create and apply a migration |
 | `pnpm db:up`, `pnpm db:down` | Start or stop local Postgres |
 
-Hub tests start their own Postgres with Testcontainers, so Docker must be running.
+The embeddings sidecar downloads the `BAAI/bge-small-en-v1.5` model (about 130 MB) on first start. The dev Compose file uses the ARM build for Apple Silicon; on x86 machines set `TEI_IMAGE=ghcr.io/huggingface/text-embeddings-inference:cpu-1.10.0`. Without Chroma and the sidecar (unset `CHROMA_URL` or `EMBEDDINGS_URL`) memory search falls back to keywords and the map is unavailable.
+
+To rebuild the vector index from Postgres (after losing Chroma's data or changing the model): `pnpm --filter hub build && pnpm --filter hub vectors:rebuild` (add `-- --project <slug>` for one project, `--wait` to re-index immediately).
+
+Hub tests start their own Postgres and Chroma with Testcontainers, so Docker must be running.
 
 ### Database migrations
 
