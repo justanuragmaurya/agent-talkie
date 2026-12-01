@@ -10,6 +10,8 @@ import onlyWarn from "eslint-plugin-only-warn";
  * @type {import("eslint").Linter.Config[]}
  * */
 export const config = [
+  // Without this, flat config only matches .js files and silently skips TypeScript.
+  { files: ["**/*.{js,mjs,cjs,ts,mts,cts,tsx}"] },
   js.configs.recommended,
   eslintConfigPrettier,
   {
@@ -35,6 +37,15 @@ export const config = [
     },
   },
   {
-    ignores: ["dist/**"],
+    // TypeScript checks these itself, and the core rules misread type-only code.
+    files: ["**/*.{ts,mts,cts,tsx}"],
+    rules: {
+      "no-undef": "off",
+      "no-unused-vars": "off",
+      "no-redeclare": "off",
+    },
+  },
+  {
+    ignores: ["dist/**", "**/generated/**"],
   },
 ];

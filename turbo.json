@@ -1,27 +1,50 @@
 {
   "$schema": "https://turborepo.dev/schema.json",
   "ui": "stream",
+  "globalPassThroughEnv": [
+    "DATABASE_URL"
+  ],
   "tasks": {
     "db:generate": {
       "cache": false
     },
     "build": {
-      "dependsOn": ["^build", "db:generate"],
-      "inputs": ["$TURBO_DEFAULT$", ".env*"],
-      "outputs": ["dist/**"]
+      "dependsOn": [
+        "^build",
+        "db:generate"
+      ],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        ".env*"
+      ],
+      "outputs": [
+        "dist/**"
+      ]
     },
     "dev": {
-      "dependsOn": ["^build", "db:generate"],
+      "dependsOn": [
+        "^build",
+        "db:generate"
+      ],
       "cache": false,
       "persistent": true
     },
     "typecheck": {
-      "dependsOn": ["^build", "db:generate"]
+      "dependsOn": [
+        "^build",
+        "db:generate"
+      ]
     },
     "lint": {},
     "test": {
-      "dependsOn": ["^build", "db:generate"],
-      "passThroughEnv": ["DOCKER_HOST", "TESTCONTAINERS_*"]
+      "dependsOn": [
+        "^build",
+        "db:generate"
+      ],
+      "passThroughEnv": [
+        "DOCKER_HOST",
+        "TESTCONTAINERS_*"
+      ]
     }
   }
 }
