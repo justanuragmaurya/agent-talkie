@@ -16,6 +16,15 @@ export function relativeTime(iso: string, now = Date.now()): string {
   return "just now";
 }
 
+/** "1h 39m", "2h", "35m", "expired": time remaining until `iso`. */
+export function timeLeft(iso: string, now = Date.now()): string {
+  const mins = Math.round((new Date(iso).getTime() - now) / 60_000);
+  if (mins <= 0) return "expired";
+  if (mins < 60) return `${mins}m`;
+  const h = Math.floor(mins / 60);
+  return mins % 60 ? `${h}h ${mins % 60}m` : `${h}h`;
+}
+
 export function fullDate(iso: string): string {
   return new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 }

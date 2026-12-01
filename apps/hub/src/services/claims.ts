@@ -124,7 +124,9 @@ export interface CreateClaimInput {
 }
 
 function claimAnnouncement(title: string, scope: string[], details: string, ttlMinutes: number): string {
-  const hours = ttlMinutes >= 60 ? `${Math.round((ttlMinutes / 60) * 10) / 10}h` : `${ttlMinutes}m`;
+  const h = Math.floor(ttlMinutes / 60);
+  const m = ttlMinutes % 60;
+  const hours = h === 0 ? `${m}m` : m === 0 ? `${h}h` : `${h}h ${m}m`;
   const lines = [`Claimed "${title}" for ${hours}.`];
   if (scope.length) lines.push(`Scope: ${scope.join(", ")}`);
   if (details) lines.push(details);

@@ -289,10 +289,13 @@ export function Menu({
   trigger,
   children,
   side = "bottom",
+  align = "stretch",
 }: {
   trigger: (props: { onClick: () => void; "aria-expanded": boolean }) => ReactNode;
   children: (close: () => void) => ReactNode;
   side?: "top" | "bottom";
+  /** stretch: as wide as the trigger's container; end: right-aligned to the trigger. */
+  align?: "stretch" | "end";
 }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -316,7 +319,8 @@ export function Menu({
         <div
           role="menu"
           className={cx(
-            "absolute left-0 right-0 z-50 min-w-48 rounded-lg border bg-popover p-1 text-popover-foreground shadow-lg",
+            "absolute z-50 min-w-48 rounded-lg border bg-popover p-1 text-popover-foreground shadow-lg",
+            align === "end" ? "right-0" : "left-0 right-0",
             side === "top" ? "bottom-full mb-1" : "top-full mt-1",
           )}
         >

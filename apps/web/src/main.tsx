@@ -7,9 +7,11 @@ import { AppShell } from "./components/AppShell";
 import { RequireAuth } from "./components/RequireAuth";
 import { isUnauthorized } from "./lib/api";
 import { NotFound } from "./pages/NotFound";
+import { ProjectBoard } from "./pages/ProjectBoard";
 import { ProjectConnect } from "./pages/ProjectConnect";
 import { ProjectLayout } from "./pages/ProjectLayout";
 import { ProjectSettings } from "./pages/ProjectSettings";
+import { ProjectWork } from "./pages/ProjectWork";
 import { Projects } from "./pages/Projects";
 import { SignIn } from "./pages/SignIn";
 import "./index.css";
@@ -37,7 +39,9 @@ const router = createBrowserRouter([
             path: "projects/:projectId",
             element: <ProjectLayout />,
             children: [
-              { index: true, element: <Navigate to="connect" replace /> },
+              { index: true, element: <Navigate to="board" replace /> },
+              { path: "board", element: <ProjectBoard /> },
+              { path: "work", element: <ProjectWork /> },
               { path: "connect", element: <ProjectConnect /> },
               { path: "settings", element: <ProjectSettings /> },
             ],

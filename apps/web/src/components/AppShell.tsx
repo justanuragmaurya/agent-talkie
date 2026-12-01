@@ -1,4 +1,4 @@
-import { ChevronsUpDown, FolderKanban, LogOut, Moon, PanelLeft, Plug, Settings, Sun, X } from "lucide-react";
+import { ChevronsUpDown, ClipboardList, FolderKanban, LogOut, MessagesSquare, Moon, PanelLeft, Plug, Settings, Sun, X } from "lucide-react";
 import { type ReactNode, createContext, useContext, useEffect, useState } from "react";
 import { NavLink, Outlet, useMatch } from "react-router";
 import { useMe, useProject, useSignOut } from "../lib/queries";
@@ -44,6 +44,12 @@ function ProjectNav({ projectId }: { projectId: string }) {
   const base = `/projects/${projectId}`;
   return (
     <NavGroup label={project.data?.name ?? "Project"}>
+      <NavItem to={`${base}/board`} icon={<MessagesSquare />}>
+        Board
+      </NavItem>
+      <NavItem to={`${base}/work`} icon={<ClipboardList />}>
+        Active work
+      </NavItem>
       <NavItem to={`${base}/connect`} icon={<Plug />}>
         Connect
       </NavItem>

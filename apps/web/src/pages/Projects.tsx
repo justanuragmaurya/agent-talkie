@@ -38,7 +38,7 @@ function CreateProject({ onCancel }: { onCancel: () => void }) {
           e.preventDefault();
           create.mutate(
             { name, slug: effectiveSlug || undefined, description: description || undefined },
-            { onSuccess: (p) => navigate(`/projects/${p.id}/connect`) },
+            { onSuccess: (p) => navigate(`/projects/${p.id}/connect`) }, // connect an agent first
           );
         }}
       >
