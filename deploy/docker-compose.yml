@@ -1,7 +1,6 @@
 # Production stack (plan section 13).
 #   cp deploy/.env.example deploy/.env    # then fill it in
 #   docker compose -f deploy/docker-compose.yml up -d --build
-# Chroma and the embeddings sidecar are added in milestone 4.
 name: agent-hub
 
 services:
@@ -34,6 +33,8 @@ services:
     environment:
       DATABASE_URL: postgres://hub:${POSTGRES_PASSWORD}@postgres:5432/hub
       HUB_BASE_URL: https://${HUB_HOST}
+      CHROMA_URL: http://chroma:8000
+      EMBEDDINGS_URL: http://embeddings:80
     expose:
       - "3000"
     depends_on:
@@ -57,7 +58,26 @@ services:
       timeout: 3s
       retries: 20
 
+  # Vector index (plan 10.2): internal network only, no published port, no
+  # backups needed (rebuild from Postgres with the rebuild script).
+  chroma:
+    image: chromadb/chroma:1.5.9
+    restart: unless-stopped
+    volumes:
+      - chroma:/data
+
+  # Local embedding model (plan 10.1): internal network only. On ARM hosts
+  # (Graviton) set TEI_IMAGE=ghcr.io/huggingface/text-embeddings-inference:cpu-arm64-1.10.0
+  embeddings:
+    image: ${TEI_IMAGE:-ghcr.io/huggingface/text-embeddings-inference:cpu-1.10.0}
+    restart: unless-stopped
+    command: ["--model-id", "BAAI/bge-small-en-v1.5", "--port", "80"]
+    volumes:
+      - tei-models:/data
+
 volumes:
   pgdata:
+  chroma:
+  tei-models:
   caddy_data:
   caddy_config:

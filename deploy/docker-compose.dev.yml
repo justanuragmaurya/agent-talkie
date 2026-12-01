@@ -1,6 +1,5 @@
 # Local development services. The hub and UI run on the host with `pnpm dev`.
 #   docker compose -f deploy/docker-compose.dev.yml up -d
-# Chroma and the embeddings sidecar are added in milestone 4.
 name: agent-hub-dev
 
 services:
@@ -20,5 +19,26 @@ services:
       timeout: 3s
       retries: 30
 
+  # Vector index for memory search (plan 10.2). Rebuildable from Postgres.
+  chroma:
+    image: chromadb/chroma:1.5.9
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - chroma:/data
+
+  # Local embedding model (plan 10.1). The default image is the ARM build for
+  # Apple Silicon; on x86 machines set
+  #   TEI_IMAGE=ghcr.io/huggingface/text-embeddings-inference:cpu-1.10.0
+  embeddings:
+    image: ${TEI_IMAGE:-ghcr.io/huggingface/text-embeddings-inference:cpu-arm64-1.10.0}
+    command: ["--model-id", "BAAI/bge-small-en-v1.5", "--port", "80"]
+    ports:
+      - "127.0.0.1:8080:80"
+    volumes:
+      - tei-models:/data
+
 volumes:
   pgdata:
+  chroma:
+  tei-models:

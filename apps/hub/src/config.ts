@@ -32,6 +32,8 @@ export const EnvSchema = z.object({
   EMBEDDINGS_URL: z.url().optional(),
   EMBEDDINGS_MODEL: z.string().default("BAAI/bge-small-en-v1.5"),
   EMBEDDINGS_DIM: z.coerce.number().int().positive().default(384),
+  /** Vector matches below this cosine similarity are ignored (plan 10.4). */
+  MEMORY_MIN_SIMILARITY: z.coerce.number().min(0).max(1).default(0.6),
   EMBEDDINGS_QUERY_PREFIX: z
     .string()
     .default("Represent this sentence for searching relevant passages: "),

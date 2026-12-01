@@ -31,7 +31,8 @@ const FeedQuery = z.object({
 
 const SearchQuery = z.object({
   q: z.string().trim().min(1).max(200),
-  scope: z.enum(["board", "all"]).default("board"),
+  // Memory has its own search at /projects/:id/memory?q= (hybrid, plan 10.4).
+  scope: z.literal("board").default("board"),
   channel: z.string().min(1).max(48).optional(),
   kinds: z.preprocess(csv, z.array(MessageKind).max(5).optional()),
   limit: z.coerce.number().int().min(1).max(50).default(20),

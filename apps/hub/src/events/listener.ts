@@ -17,6 +17,7 @@ export interface Subscriber {
 export class EventHub {
   private client: pg.Client | null = null;
   private readonly subs = new Map<string, Set<Subscriber>>();
+  private readonly global = new Set<(event: HubEvent & { projectId: string }) => void>();
   private stopped = false;
   private retryMs = 1000;
   private retryTimer: NodeJS.Timeout | null = null;
@@ -40,6 +41,12 @@ export class EventHub {
       set.delete(sub);
       if (set.size === 0) this.subs.delete(projectId);
     };
+  }
+
+  /** Every event in every project, for in-process workers (the memory indexer). */
+  onAny(fn: (event: HubEvent & { projectId: string }) => void): () => void {
+    this.global.add(fn);
+    return () => this.global.delete(fn);
   }
 
   get subscriberCount(): number {
@@ -113,9 +120,10 @@ export class EventHub {
       return;
     }
     if (!parsed.p || !parsed.t) return;
+    const event = { t: parsed.t, id: parsed.id ?? "" } as HubEvent;
+    for (const fn of this.global) fn({ ...event, projectId: parsed.p });
     const set = this.subs.get(parsed.p);
     if (!set) return;
-    const event = { t: parsed.t, id: parsed.id ?? "" } as HubEvent;
     for (const s of set) s.onEvent(event);
   }
 

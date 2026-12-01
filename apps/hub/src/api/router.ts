@@ -20,13 +20,15 @@ import * as boardService from "../services/board.js";
 import * as projects from "../services/projects.js";
 import * as tokens from "../services/tokens.js";
 import type { EventHub } from "../events/listener.js";
+import type { MemoryBackends } from "../services/memory.js";
 import { boardRouter } from "./board.js";
+import { memoryRouter } from "./memory.js";
 import { uuidParam } from "./params.js";
 
 const RenewTokenInput = z.object({ ttlDays: z.number().int().min(1).max(TOKEN_MAX_TTL_DAYS).optional() });
 
 /** REST API for the UI (plan section 9). Session cookie and CSRF required. */
-export function apiRouter({ config, db, events }: { config: Config; db: Db; events: EventHub | null }): Router {
+export function apiRouter({ config, db, events, memory }: { config: Config; db: Db; events: EventHub | null; memory: MemoryBackends }): Router {
   const r = Router();
   r.use((_req, res, next) => {
     res.set("Cache-Control", "no-store");
@@ -113,6 +115,7 @@ export function apiRouter({ config, db, events }: { config: Config; db: Db; even
   });
 
   r.use(boardRouter({ db, events }));
+  r.use(memoryRouter({ db, memory }));
 
   r.use(() => {
     throw notFound("API route");

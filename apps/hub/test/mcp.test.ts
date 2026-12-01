@@ -109,10 +109,21 @@ describe("authentication", () => {
 });
 
 describe("tools", () => {
-  it("lists the seven board and claim tools with descriptions and annotations", async () => {
+  it("lists the ten board, claim and memory tools with descriptions and annotations", async () => {
     const { tools } = await pc.listTools();
     expect(tools.map((x) => x.name).sort()).toEqual(
-      ["hub_create_claim", "hub_get_brief", "hub_list_claims", "hub_post_message", "hub_read_board", "hub_search_board", "hub_update_claim"].sort(),
+      [
+        "hub_create_claim",
+        "hub_get_brief",
+        "hub_get_memory",
+        "hub_list_claims",
+        "hub_post_message",
+        "hub_read_board",
+        "hub_search_board",
+        "hub_search_memory",
+        "hub_update_claim",
+        "hub_write_memory",
+      ].sort(),
     );
     for (const tool of tools) {
       expect(tool.description?.length, tool.name).toBeGreaterThan(60);

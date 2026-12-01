@@ -1,5 +1,5 @@
 import * as z from "zod/v4";
-import { MessageKind, ProjectRole, UserRole } from "./enums.js";
+import { MemoryKind, MemoryStatus, MessageKind, ProjectRole, UserRole } from "./enums.js";
 
 // Request and response shapes for the REST API (plan section 9).
 // Dates travel as ISO 8601 strings.
@@ -269,3 +269,99 @@ export type HubEventType = z.infer<typeof HubEventType>;
 
 export const HubEvent = z.object({ t: HubEventType, id: z.string() });
 export type HubEvent = z.infer<typeof HubEvent>;
+
+// ---------------------------------------------------------------- memory
+
+export const MemoryDto = z.object({
+  id: z.uuid(),
+  kind: MemoryKind,
+  title: z.string(),
+  body: z.string(),
+  tags: z.array(z.string()),
+  status: MemoryStatus,
+  pinned: z.boolean(),
+  verifiedBy: z.object({ userId: z.uuid(), name: z.string() }).nullable(),
+  author: MessageAuthor,
+  supersedesId: z.uuid().nullable(),
+  supersededById: z.uuid().nullable(),
+  sourceMessageId: z.number().int().nullable(),
+  createdAt: isoDate,
+  updatedAt: isoDate,
+  indexed: z.boolean(),
+  revisionCount: z.number().int(),
+});
+export type MemoryDto = z.infer<typeof MemoryDto>;
+
+export const MemoryListResponse = z.object({
+  entries: z.array(MemoryDto),
+  total: z.number().int(),
+  /** Set for searches: how each entry was found and its fused score. */
+  hits: z.array(z.object({ id: z.uuid(), score: z.number(), matchedBy: z.array(z.enum(["keyword", "meaning"])) })).optional(),
+  degraded: z.string().nullable().optional(),
+  tags: z.array(z.object({ tag: z.string(), count: z.number().int() })),
+});
+export type MemoryListResponse = z.infer<typeof MemoryListResponse>;
+
+export const WriteMemoryInput = z.object({
+  kind: MemoryKind,
+  title: z.string().trim().min(1).max(200),
+  body: z.string().trim().min(1).max(16000),
+  tags: z.array(z.string().trim().min(1).max(40)).max(10).optional(),
+  supersedes: z.uuid().optional(),
+  allowDuplicate: z.boolean().optional(),
+});
+export type WriteMemoryInput = z.infer<typeof WriteMemoryInput>;
+
+export const EditMemoryInput = WriteMemoryInput.omit({ supersedes: true, allowDuplicate: true });
+export type EditMemoryInput = z.infer<typeof EditMemoryInput>;
+
+export const PromoteMessageInput = z.object({
+  kind: MemoryKind,
+  title: z.string().trim().min(1).max(200),
+  /** Defaults to the message's text. */
+  body: z.string().trim().min(1).max(16000).optional(),
+  tags: z.array(z.string().trim().min(1).max(40)).max(10).optional(),
+  allowDuplicate: z.boolean().optional(),
+});
+export type PromoteMessageInput = z.infer<typeof PromoteMessageInput>;
+
+export const WriteMemoryResponse = z.discriminatedUnion("outcome", [
+  z.object({ outcome: z.enum(["created", "updated", "superseded"]), entry: MemoryDto }),
+  z.object({ outcome: z.literal("duplicate"), matches: z.array(MemoryDto) }),
+]);
+export type WriteMemoryResponse = z.infer<typeof WriteMemoryResponse>;
+
+export const MemoryRevisionDto = z.object({
+  id: z.number().int(),
+  title: z.string(),
+  body: z.string(),
+  tags: z.array(z.string()),
+  editedBy: z.object({ userId: z.uuid(), name: z.string(), label: z.string().nullable() }),
+  createdAt: isoDate,
+});
+export type MemoryRevisionDto = z.infer<typeof MemoryRevisionDto>;
+
+export const MemoryMapResponse = z.object({
+  model: z.string().nullable(),
+  points: z.array(
+    z.object({
+      id: z.uuid(),
+      kind: MemoryKind,
+      title: z.string(),
+      tags: z.array(z.string()),
+      pinned: z.boolean(),
+      verified: z.boolean(),
+      embedding: z.array(z.number()),
+    }),
+  ),
+  pending: z.array(z.object({ id: z.uuid(), title: z.string() })),
+});
+export type MemoryMapResponse = z.infer<typeof MemoryMapResponse>;
+
+export const MapQueryResponse = z.object({
+  embedding: z.array(z.number()).nullable(),
+  /** Entry ids hybrid search returns for the query, best first. */
+  results: z.array(z.uuid()),
+  degraded: z.string().nullable(),
+});
+export type MapQueryResponse = z.infer<typeof MapQueryResponse>;

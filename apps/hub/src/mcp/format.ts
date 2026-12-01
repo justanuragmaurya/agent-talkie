@@ -1,6 +1,7 @@
 import { LIMITS } from "@repo/shared";
 import type { MessageView } from "../services/board.js";
 import type { ClaimView, Overlap } from "../services/claims.js";
+import type { MemoryView } from "../services/memory.js";
 
 /** "2h ago", "in 35m". */
 export function relative(date: Date, now = Date.now()): string {
@@ -97,4 +98,30 @@ export class ResponseBuilder {
     const out = this.parts.join("\n");
     return this.truncated && more ? `${out}\n\n${more}` : out;
   }
+}
+
+// ---------------------------------------------------------------- memory
+
+
+function memoryFlags(e: MemoryView): string {
+  const flags = [e.pinned ? "pinned" : null, e.verifiedBy ? `verified by ${e.verifiedBy.name}` : null, e.indexed ? null : "indexing"].filter(Boolean);
+  return flags.length ? ` (${flags.join(", ")})` : "";
+}
+
+export function memoryLine(e: MemoryView, extra = ""): string {
+  const tags = e.tags.length ? ` [${e.tags.map((t) => `#${t}`).join(" ")}]` : "";
+  return `- [${e.kind}] ${e.title}${memoryFlags(e)} — ${origin(e.author)}, updated ${relative(e.updatedAt)}${tags}${extra} (id ${e.id})\n  ${truncate(e.body)}`;
+}
+
+export function memoryFull(e: MemoryView): string {
+  const lines = [
+    `## [${e.kind}] ${e.title}`,
+    `id ${e.id} · ${e.status}${memoryFlags(e)} · by ${origin(e.author)} · created ${relative(e.createdAt)}, updated ${relative(e.updatedAt)}${e.revisionCount ? ` · ${e.revisionCount} earlier version${e.revisionCount === 1 ? "" : "s"}` : ""}`,
+  ];
+  if (e.tags.length) lines.push(`tags: ${e.tags.map((t) => `#${t}`).join(" ")}`);
+  if (e.supersedesId) lines.push(`replaces ${e.supersedesId}`);
+  if (e.supersededById) lines.push(`superseded by ${e.supersededById}: read that entry instead`);
+  if (e.sourceMessageId) lines.push(`from board message #${e.sourceMessageId}`);
+  lines.push("", e.body);
+  return lines.join("\n");
 }

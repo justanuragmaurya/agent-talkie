@@ -13,6 +13,7 @@ import type { Db } from "./db/client.js";
 import type { EventHub } from "./events/listener.js";
 import type { Logger } from "./logger.js";
 import { mcpRouter } from "./mcp/route.js";
+import type { MemoryBackends } from "./services/memory.js";
 
 export interface AppDeps {
   config: Config;
@@ -23,9 +24,11 @@ export interface AppDeps {
   tokenVerifier?: AgentTokenVerifier;
   /** LISTEN/NOTIFY fan-out for live updates; without it /events answers 503. */
   events?: EventHub;
+  /** Embeddings and vector index; without them memory search is keyword-only. */
+  memory?: MemoryBackends;
 }
 
-export function createApp({ config, db, logger, google, tokenVerifier, events }: AppDeps): Express {
+export function createApp({ config, db, logger, google, tokenVerifier, events, memory = {} }: AppDeps): Express {
   const app = express();
   const secureCookies = config.HUB_BASE_URL.startsWith("https:");
   app.disable("x-powered-by");
@@ -54,8 +57,8 @@ export function createApp({ config, db, logger, google, tokenVerifier, events }:
       allowedDomains: config.ALLOWED_GOOGLE_DOMAINS,
     }),
   );
-  app.use("/api", loadSession(db, secureCookies), apiRouter({ config, db, events: events ?? null }));
-  app.use(mcpRouter({ config, db, logger, verifier: tokenVerifier ?? new AgentTokenVerifier(db, { logger }) }));
+  app.use("/api", loadSession(db, secureCookies), apiRouter({ config, db, events: events ?? null, memory }));
+  app.use(mcpRouter({ config, db, logger, memory, verifier: tokenVerifier ?? new AgentTokenVerifier(db, { logger }) }));
 
   const webDist = config.WEB_DIST_DIR ?? path.resolve(import.meta.dirname, "../../web/dist");
   mountStaticUi(app, webDist, logger);
