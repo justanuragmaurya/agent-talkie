@@ -39,3 +39,6 @@ yarn-error.log*
 
 # Prisma generated client
 apps/hub/src/generated/
+
+# Deployment secrets
+deploy/.env
