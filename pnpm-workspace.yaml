@@ -8,6 +8,3 @@ allowBuilds:
   prisma: true
   protobufjs: false
   ssh2: false
-minimumReleaseAgeExclude:
-  - jose@6.2.19
-  - lucide-react@1.85.0

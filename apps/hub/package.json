@@ -39,7 +39,7 @@
     "@types/pg": "8.23.1",
     "@types/supertest": "^7.2.1",
     "eslint": "10.9.1",
-    "jose": "6.2.19",
+    "jose": "6.2.18",
     "supertest": "^7.3.2",
     "testcontainers": "12.2.2",
     "tsx": "4.23.15",
