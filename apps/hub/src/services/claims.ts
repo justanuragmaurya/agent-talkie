@@ -4,7 +4,7 @@ import { HubError, badRequest, forbidden } from "../errors.js";
 import { lockProject, notify } from "../events/notify.js";
 import { Prisma } from "../generated/prisma/client.js";
 import { assertNoSecrets, cleanList } from "../safety/guard.js";
-import { type BoardActor, assertProjectWritable } from "./board.js";
+import { type BoardActor, assertProjectWritable, markOwnPostRead } from "./board.js";
 
 export const CLAIM_TTL_DEFAULT_MINUTES = 120;
 export const CLAIM_TTL_MAX_MINUTES = 1440;
@@ -181,7 +181,10 @@ export async function createClaim(db: Db, actor: BoardActor, input: CreateClaimI
     });
     const view = toView(claim);
     await notify(tx, actor.projectId, "claim.created", claim.id);
-    if (view.messageId) await notify(tx, actor.projectId, "message.created", view.messageId);
+    if (view.messageId) {
+      await markOwnPostRead(tx, actor, view.messageId);
+      await notify(tx, actor.projectId, "message.created", view.messageId);
+    }
     return { claim: view, overlaps };
   });
 }
@@ -276,6 +279,7 @@ export async function updateClaim(
           },
           select: { id: true },
         });
+        await markOwnPostRead(tx, actor, Number(reply.id));
         await notify(tx, actor.projectId, "message.created", Number(reply.id));
       }
     } else {

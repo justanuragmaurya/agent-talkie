@@ -41,6 +41,24 @@ describe("read cursors", () => {
     expect((await board.readBoard(t.db, p, { limit: 100, markRead: true })).messages).toEqual([]);
   });
 
+  it("does not count your own claims, posts and releases as unread, in any order", async () => {
+    // Reproduces a fresh agent's first session: claim first, then post, then release.
+    const { projectId: pid } = await seedProject(t.db, "Fresh");
+    const meera = await seedAgent(t.db, pid, "Meera");
+    const m = { userId: meera.userId, tokenId: meera.tokenId, projectId: pid };
+    const { claim } = await createClaim(t.db, m, { title: "First task", scope: ["a/*"] });
+    await board.postMessage(t.db, m, { kind: "decision", body: "decided" });
+    await updateClaim(t.db, m, { claimId: claim.id, action: "release", note: "done" });
+    expect((await board.readBoard(t.db, m, { limit: 100, markRead: true })).messages).toEqual([]);
+
+    // Someone else's post in between still shows up, and only it.
+    const other = await seedAgent(t.db, pid, "Kabir");
+    const theirs = await board.postMessage(t.db, { userId: other.userId, tokenId: other.tokenId, projectId: pid }, { kind: "note", body: "hi" });
+    await board.postMessage(t.db, m, { kind: "note", body: "mine after theirs" });
+    const r = await board.readBoard(t.db, m, { limit: 100, markRead: true });
+    expect(r.messages.map((x) => x.id)).toEqual([theirs.id, theirs.id + 1]);
+  });
+
   it("keeps the cursor when filtering, so other channels stay unread", async () => {
     const a = actor(arjun);
     await board.readBoard(t.db, a, { limit: 100, markRead: true });
@@ -184,10 +202,13 @@ describe("concurrency", () => {
     const seen: number[] = [];
     let writing = true;
     const poll = (async () => {
-      while (writing || seen.length < writers.length * perWriter) {
+      for (;;) {
+        // Only an empty read that began after every write committed proves
+        // we are done; a read already in flight may have missed the last one.
+        const writesFinished = !writing;
         const r = await board.readBoard(t.db, readerActor, { limit: 25, markRead: true });
         seen.push(...r.messages.map((m) => m.id));
-        if (!writing && r.messages.length === 0) break;
+        if (writesFinished && r.messages.length === 0) break;
       }
     })();
 

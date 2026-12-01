@@ -131,10 +131,6 @@ export async function postMessage(db: Db, actor: BoardActor, input: PostInput): 
       channelId = (await resolveChannel(tx, actor.projectId, input.channel ?? "general")).id;
     }
 
-    // Were we caught up before posting? Then our own post is not "unread".
-    const before = await tx.message.aggregate({ where: { projectId: actor.projectId }, _max: { id: true } });
-    const caughtUp = (await getCursor(tx, actor)) >= Number(before._max.id ?? 0);
-
     const row = await tx.message.create({
       data: {
         projectId: actor.projectId,
@@ -148,7 +144,7 @@ export async function postMessage(db: Db, actor: BoardActor, input: PostInput): 
       },
       include: messageInclude,
     });
-    if (caughtUp) await advanceCursor(tx, actor, Number(row.id));
+    await markOwnPostRead(tx, actor, Number(row.id));
     await notify(tx, actor.projectId, "message.created", Number(row.id));
     return toView(row);
   });
@@ -204,6 +200,19 @@ export async function advanceCursor(db: DbOrTx, actor: BoardActor, to: number): 
       if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") return;
       throw err;
     });
+}
+
+/**
+ * Your own post is not "unread": if you had read everything before it, move
+ * your cursor past it. Call inside the write transaction, after inserting,
+ * while holding the project lock, for every message an actor writes.
+ */
+export async function markOwnPostRead(tx: DbOrTx, actor: BoardActor, messageId: number): Promise<void> {
+  const previous = await tx.message.aggregate({
+    where: { projectId: actor.projectId, id: { lt: BigInt(messageId) } },
+    _max: { id: true },
+  });
+  if ((await getCursor(tx, actor)) >= Number(previous._max.id ?? 0)) await advanceCursor(tx, actor, messageId);
 }
 
 export async function readBoard(db: Db, actor: BoardActor, input: ReadInput): Promise<ReadResult> {
