@@ -27,7 +27,10 @@
         "db:generate"
       ],
       "cache": false,
-      "persistent": true
+      "persistent": true,
+      "passThroughEnv": [
+        "HUB_DEV_URL"
+      ]
     },
     "typecheck": {
       "dependsOn": [
