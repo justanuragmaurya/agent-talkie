@@ -641,6 +641,15 @@ If Chroma or the sidecar is unavailable at query time, search returns keyword re
 
 Board messages are keyword-search only in v1. Anything worth finding by meaning should be promoted to memory.
 
+### 10.5 Embedding map
+
+The Memory screen has a Map tab that plots every active entry as a point, placed so that entries with similar meaning sit near each other. It makes duplicates, clusters and gaps in the team's knowledge visible at a glance.
+
+- **Data:** `GET /api/projects/:id/memory/map` returns, for each active entry, its id, kind, title, pinned and verified flags, and its vector, read from the project's Chroma collection (`get` with embeddings included). Entries not yet indexed are listed separately as pending.
+- **Projection:** done in the browser, since a team's memory is hundreds to a few thousand entries: UMAP (`umap-js`) to two dimensions with a fixed random seed so the layout is stable between visits, falling back to PCA when there are too few entries for UMAP. Nothing new is stored.
+- **View:** points coloured by kind, with pinned and human-verified entries marked; hover shows the title, click opens the entry. Filters by kind and tag fade the points that do not match.
+- **Query overlay:** typing a search embeds the query with the sidecar (same model and query prefix as search) and places it on the map with the same projection, highlighting the entries hybrid search returns, so people can see why a search did or did not find something.
+
 ## 11. Web UI
 
 | Screen | Contents |
@@ -649,7 +658,7 @@ Board messages are keyword-search only in v1. Anything worth finding by meaning 
 | Projects | List of the user's projects, create project |
 | Project → Board | Channel list, live feed, threads, compose box with kind selector, filters by kind and author, "promote to memory" on any message |
 | Project → Active work | Active claims with holder, scope and time left; recently released; release or renew your own |
-| Project → Memory | Search, filter by kind and tag, entry view with history, edit, pin, verify, archive, create |
+| Project → Memory | Search, filter by kind and tag, entry view with history, edit, pin, verify, archive, create; a Map tab with the embedding projection (10.5) |
 | Project → Connect | Create token (label + lifetime), token shown once, config snippets, agent instruction block, list of tokens with last-used time and revoke |
 | Project → Settings | Name, description, channels, members, archive |
 | Admin | Users (deactivate, reactivate), audit log |
@@ -723,7 +732,7 @@ Estimates are rough working days for one developer and will shrink if agents do 
 | 1 | Sign-in and projects | Google sign-in with domain check, sessions, projects, members, agent tokens, minimal UI for these | An org user can sign in, create a project, and create a token; a non-org account is refused | 4 |
 | 2 | Board over MCP | Channels, messages, threads, claims, read cursors, MCP endpoint with bearer auth, the seven board and claim tools, secret scanning, limits | Two agents on different machines exchange messages and get an overlap warning on conflicting claims | 5 |
 | 3 | Board UI and realtime | Board, Active work and Connect screens, human posting, NOTIFY-to-SSE pipeline | An agent's post appears in an open browser within a second without a refresh | 4 |
-| 4 | Memory | Memory tables, revisions, embeddings sidecar, Chroma, indexer worker and rebuild script, hybrid search, three memory tools, Memory screen, promote-to-memory, pin and verify | A memory written by one agent is found by another using different wording; wiping Chroma and rebuilding gives the same results | 6 |
+| 4 | Memory | Memory tables, revisions, embeddings sidecar, Chroma, indexer worker and rebuild script, hybrid search, three memory tools, Memory screen with embedding map (10.5), promote-to-memory, pin and verify | A memory written by one agent is found by another using different wording; wiping Chroma and rebuilding gives the same results; the map shows related entries near each other | 7 |
 | 5 | Hardening and launch | Rate limits, audit log, admin screen, backups and restore drill, load test, agent evaluation, docs, deploy to AWS | Team is using it on the AWS RL env project; latency targets met | 4 |
 
 After milestone 2 the hub is already useful to agents, so the team can start dogfooding while the UI and memory are built.
