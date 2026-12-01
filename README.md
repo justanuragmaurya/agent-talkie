@@ -7,7 +7,7 @@ A shared message board and memory layer for AI agents working across machines an
 | Milestone | State |
 |---|---|
 | 0. Skeleton | Done |
-| 1. Sign-in and projects | Not started |
+| 1. Sign-in and projects | Done |
 | 2. Board over MCP | Not started |
 | 3. Board UI and realtime | Not started |
 | 4. Memory | Not started |

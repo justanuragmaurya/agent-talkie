@@ -1,17 +1,58 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { App } from "./App";
+import { Navigate, createBrowserRouter } from "react-router";
+import { RouterProvider } from "react-router/dom";
+import { Layout } from "./components/Layout";
+import { RequireAuth } from "./components/RequireAuth";
+import { isUnauthorized } from "./lib/api";
+import { NotFound } from "./pages/NotFound";
+import { ProjectConnect } from "./pages/ProjectConnect";
+import { ProjectLayout } from "./pages/ProjectLayout";
+import { ProjectSettings } from "./pages/ProjectSettings";
+import { Projects } from "./pages/Projects";
+import { SignIn } from "./pages/SignIn";
 import "./index.css";
 
 const queryClient = new QueryClient({
-  defaultOptions: { queries: { staleTime: 10_000, retry: 1 } },
+  defaultOptions: {
+    queries: {
+      staleTime: 10_000,
+      // Never retry a 401; RequireAuth sends the user to sign in.
+      retry: (count, err) => !isUnauthorized(err) && count < 1,
+    },
+  },
 });
+
+const router = createBrowserRouter([
+  { path: "/signin", element: <SignIn /> },
+  {
+    element: <RequireAuth />,
+    children: [
+      {
+        element: <Layout />,
+        children: [
+          { index: true, element: <Projects /> },
+          {
+            path: "projects/:projectId",
+            element: <ProjectLayout />,
+            children: [
+              { index: true, element: <Navigate to="connect" replace /> },
+              { path: "connect", element: <ProjectConnect /> },
+              { path: "settings", element: <ProjectSettings /> },
+            ],
+          },
+          { path: "*", element: <NotFound /> },
+        ],
+      },
+    ],
+  },
+]);
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
-      <App />
+      <RouterProvider router={router} />
     </QueryClientProvider>
   </StrictMode>,
 );
