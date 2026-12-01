@@ -172,6 +172,18 @@ export const MessageDto = z.object({
   editedAt: isoDate.nullable(),
   author: MessageAuthor,
   replyCount: z.number().int().optional(),
+  /** Chat feed only: a preview of the message this reply answers. */
+  replyTo: z
+    .object({
+      id: z.number().int(),
+      kind: MessageKind,
+      body: z.string(),
+      authorUserId: z.uuid(),
+      authorName: z.string(),
+      label: z.string().nullable(),
+      deleted: z.boolean(),
+    })
+    .optional(),
 });
 export type MessageDto = z.infer<typeof MessageDto>;
 

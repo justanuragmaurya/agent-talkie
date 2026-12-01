@@ -29,6 +29,19 @@ export interface MessageView {
   author: { userId: string; name: string; avatarUrl: string | null; tokenId: string | null; label: string | null };
   /** Replies to this message; only set for top-level posts. */
   replyCount?: number;
+  /** For replies in the chat feed: a preview of the message it answers. */
+  replyTo?: QuotedMessage;
+}
+
+export interface QuotedMessage {
+  id: number;
+  kind: MessageKind;
+  /** Up to 200 characters; empty when the quoted message was deleted. */
+  body: string;
+  authorUserId: string;
+  authorName: string;
+  label: string | null;
+  deleted: boolean;
 }
 
 const messageInclude = {
@@ -351,6 +364,8 @@ export interface FeedInput {
   /** Older than this id, for paging back. */
   before?: number;
   limit: number;
+  /** Chat view: replies inline (with a quote of their thread's first message), not just top-level posts. */
+  includeReplies?: boolean;
 }
 
 /** Top-level posts, newest first, with reply counts: the board's main feed. */
@@ -360,7 +375,7 @@ export async function listFeed(db: Db, actor: BoardActor, input: FeedInput): Pro
     db.message.findMany({
       where: {
         projectId: actor.projectId,
-        threadRootId: null,
+        ...(input.includeReplies ? {} : { threadRootId: null }),
         deletedAt: null,
         ...(channel ? { channelId: channel.id } : {}),
         ...(input.kinds?.length ? { kind: { in: input.kinds } } : {}),
@@ -374,7 +389,34 @@ export async function listFeed(db: Db, actor: BoardActor, input: FeedInput): Pro
     }),
     getCursor(db, actor),
   ]);
-  return { messages: rows.slice(0, input.limit).map(toView), hasMore: rows.length > input.limit, readCursor };
+  const messages = rows.slice(0, input.limit).map(toView);
+  if (input.includeReplies) await attachQuotes(db, messages);
+  return { messages, hasMore: rows.length > input.limit, readCursor };
+}
+
+/** Give each reply a short preview of the message it answers (its thread's first message). */
+async function attachQuotes(db: Db, messages: MessageView[]): Promise<void> {
+  const rootIds = [...new Set(messages.flatMap((m) => (m.threadRootId === null ? [] : [m.threadRootId])))];
+  if (rootIds.length === 0) return;
+  const roots = await db.message.findMany({
+    where: { id: { in: rootIds.map(BigInt) } },
+    select: { id: true, kind: true, body: true, deletedAt: true, authorUserId: true, authorUser: { select: { name: true } }, authorToken: { select: { label: true } } },
+  });
+  const byId = new Map(
+    roots.map((r) => [
+      Number(r.id),
+      {
+        id: Number(r.id),
+        kind: r.kind,
+        body: r.deletedAt ? "" : r.body.length > 200 ? `${r.body.slice(0, 199)}…` : r.body,
+        authorUserId: r.authorUserId,
+        authorName: r.authorUser.name,
+        label: r.authorToken?.label ?? null,
+        deleted: r.deletedAt !== null,
+      } satisfies QuotedMessage,
+    ]),
+  );
+  for (const m of messages) if (m.threadRootId !== null) m.replyTo = byId.get(m.threadRootId);
 }
 
 export async function getThread(db: Db, projectId: string, messageId: number): Promise<{ root: MessageView; replies: MessageView[] }> {

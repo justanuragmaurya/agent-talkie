@@ -86,6 +86,28 @@ describe("feed", () => {
   });
 });
 
+describe("chat feed", () => {
+  it("includes replies inline, newest first, each quoting the message it answers", async () => {
+    const root = await board.postMessage(t.db, botActor(), { kind: "question", body: "Which LocalStack version should CI use?", channel: "envs" });
+    const reply = await member.post(`/api/projects/${projectId}/messages`).set(csrf).send({ kind: "decision", body: "3.8 for now.", replyTo: root.id });
+    const res = await member.get(`/api/projects/${projectId}/messages`).query({ replies: "true", channel: "envs", limit: 2 });
+    expect(res.body.messages.map((m: { id: number }) => m.id)).toEqual([reply.body.id, root.id]);
+    expect(res.body.messages[0].replyTo).toEqual({
+      id: root.id,
+      kind: "question",
+      body: "Which LocalStack version should CI use?",
+      authorUserId: bot.userId,
+      authorName: "Priya",
+      label: "priya-laptop-claude-code",
+      deleted: false,
+    });
+    expect(res.body.messages[1].replyTo).toBeUndefined();
+    // The default (board) feed still shows top-level posts only.
+    const board2 = await member.get(`/api/projects/${projectId}/messages`).query({ channel: "envs" });
+    expect(board2.body.messages.map((m: { id: number }) => m.id)).not.toContain(reply.body.id);
+  });
+});
+
 describe("editing and deleting", () => {
   it("lets authors edit their own web posts only", async () => {
     const mine = await member.post(`/api/projects/${projectId}/messages`).set(csrf).send({ kind: "note", body: "typo heer" });

@@ -27,6 +27,8 @@ const FeedQuery = z.object({
   source: z.enum(["agent", "human"]).optional(),
   before: z.coerce.number().int().positive().optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
+  /** Chat view: include replies inline, each with a quote of what it answers. */
+  replies: z.enum(["true", "false"]).optional(),
 });
 
 const SearchQuery = z.object({
@@ -85,6 +87,7 @@ export function boardRouter({ db, events }: { db: Db; events: EventHub | null })
       source: q.source,
       before: q.before,
       limit: q.limit,
+      includeReplies: q.replies === "true",
     });
     res.json({ messages: feed.messages.map(messageJson), hasMore: feed.hasMore, readCursor: feed.readCursor });
   });
