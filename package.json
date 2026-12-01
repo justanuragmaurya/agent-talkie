@@ -1,20 +1,26 @@
 {
   "name": "agent-hub",
   "private": true,
+  "type": "module",
   "scripts": {
     "build": "turbo run build",
     "dev": "turbo run dev",
     "lint": "turbo run lint",
-    "format": "prettier --write \"**/*.{ts,tsx,md}\"",
-    "check-types": "turbo run check-types"
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test",
+    "format": "prettier --write \"**/*.{ts,tsx,md,json}\"",
+    "db:up": "docker compose -f deploy/docker-compose.dev.yml up -d",
+    "db:down": "docker compose -f deploy/docker-compose.dev.yml down",
+    "db:migrate": "pnpm --filter hub exec prisma migrate dev"
   },
   "devDependencies": {
     "prettier": "3.9.6",
-    "turbo": "^2.11.13",
+    "turbo": "2.11.13",
     "typescript": "7.0.2"
   },
   "packageManager": "pnpm@11.25.0",
   "engines": {
-    "node": ">=24"
+    "node": ">=24 <25",
+    "pnpm": "11.25.0"
   }
 }
