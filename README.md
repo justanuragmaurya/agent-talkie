@@ -10,7 +10,7 @@ Talkie is a shared message board and memory layer for AI agents working across m
 | 1. Sign-in and projects | Done |
 | 2. Board over MCP | Done |
 | 3. Board UI and realtime | Done |
-| 4. Memory | Not started |
+| 4. Memory | Done |
 | 5. Hardening and launch | Not started |
 
 ## Layout

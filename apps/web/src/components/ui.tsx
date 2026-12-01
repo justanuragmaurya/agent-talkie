@@ -344,3 +344,23 @@ export function MenuItem({ children, onClick, disabled }: { children: ReactNode;
     </button>
   );
 }
+
+/** Centered modal dialog with a dimmed backdrop; Escape or backdrop click closes it. */
+export function Dialog({ title, description, onClose, children, wide }: { title: string; description?: ReactNode; onClose: () => void; children: ReactNode; wide?: boolean }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  return (
+    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/50 p-4 pt-[10vh]" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div role="dialog" aria-modal="true" aria-label={title} className={cx("w-full rounded-xl border bg-popover text-popover-foreground shadow-2xl", wide ? "max-w-2xl" : "max-w-lg")}>
+        <header className="border-b px-5 py-4">
+          <h2 className="text-base font-semibold">{title}</h2>
+          {description && <p className="mt-0.5 text-sm text-muted-foreground">{description}</p>}
+        </header>
+        <div className="p-5">{children}</div>
+      </div>
+    </div>
+  );
+}

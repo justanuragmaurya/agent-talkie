@@ -1,5 +1,14 @@
 import {
   type AddMemberInput,
+  type EditMemoryInput,
+  MapQueryResponse,
+  MemoryDto,
+  MemoryListResponse,
+  MemoryMapResponse,
+  MemoryRevisionDto,
+  type PromoteMessageInput,
+  type WriteMemoryInput,
+  WriteMemoryResponse,
   Channel,
   ClaimDto,
   ClaimsResponse,
@@ -245,5 +254,94 @@ export function useClaimAction(projectId: string) {
       void qc.invalidateQueries({ queryKey: boardKeys.claims(projectId) });
       void qc.invalidateQueries({ queryKey: boardKeys.all(projectId) });
     },
+  });
+}
+
+// ---------------------------------------------------------------- memory
+
+export interface MemoryFilters {
+  q?: string;
+  kinds?: string[];
+  tags?: string[];
+  status?: "active" | "superseded" | "archived" | "all";
+}
+
+export const memoryKeys = {
+  all: (projectId: string) => ["projects", projectId, "memory"] as const,
+  list: (projectId: string, f: MemoryFilters) => ["projects", projectId, "memory", "list", f] as const,
+  entry: (projectId: string, id: string) => ["projects", projectId, "memory", "entry", id] as const,
+  revisions: (projectId: string, id: string) => ["projects", projectId, "memory", "revisions", id] as const,
+  map: (projectId: string) => ["projects", projectId, "memory", "map"] as const,
+};
+
+export function useMemoryList(projectId: string, f: MemoryFilters) {
+  return useQuery({
+    queryKey: memoryKeys.list(projectId, f),
+    queryFn: () => {
+      const qs = new URLSearchParams({ limit: "100" });
+      if (f.q) qs.set("q", f.q);
+      if (f.kinds?.length) qs.set("kinds", f.kinds.join(","));
+      if (f.tags?.length) qs.set("tags", f.tags.join(","));
+      if (f.status && !f.q) qs.set("status", f.status);
+      return api.get(`/api/projects/${projectId}/memory?${qs}`, MemoryListResponse);
+    },
+    placeholderData: (prev) => prev,
+    refetchInterval: FALLBACK_POLL_MS,
+  });
+}
+
+export const useMemoryEntry = (projectId: string, id: string | null) =>
+  useQuery({
+    queryKey: memoryKeys.entry(projectId, id ?? ""),
+    queryFn: () => api.get(`/api/memory/${id}`, MemoryDto),
+    enabled: id !== null,
+  });
+
+export const useMemoryRevisions = (projectId: string, id: string | null, enabled: boolean) =>
+  useQuery({
+    queryKey: memoryKeys.revisions(projectId, id ?? ""),
+    queryFn: () => api.get(`/api/memory/${id}/revisions`, z.array(MemoryRevisionDto)),
+    enabled: id !== null && enabled,
+  });
+
+export const useMemoryMap = (projectId: string) =>
+  useQuery({
+    queryKey: memoryKeys.map(projectId),
+    queryFn: () => api.get(`/api/projects/${projectId}/memory/map`, MemoryMapResponse),
+    staleTime: 60_000,
+  });
+
+export function useMapQuery(projectId: string) {
+  return useMutation({
+    mutationFn: (q: string) => api.post(`/api/projects/${projectId}/memory/map/query`, MapQueryResponse, { q }),
+  });
+}
+
+export function useWriteMemory(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: WriteMemoryInput | (EditMemoryInput & { entryId: string })) =>
+      "entryId" in input
+        ? api.patch(`/api/memory/${input.entryId}`, WriteMemoryResponse, { kind: input.kind, title: input.title, body: input.body, tags: input.tags })
+        : api.post(`/api/projects/${projectId}/memory`, WriteMemoryResponse, input),
+    onSuccess: () => qc.invalidateQueries({ queryKey: memoryKeys.all(projectId) }),
+  });
+}
+
+export function usePromoteMessage(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ messageId, ...input }: PromoteMessageInput & { messageId: number }) =>
+      api.post(`/api/messages/${messageId}/promote`, WriteMemoryResponse, input),
+    onSuccess: () => qc.invalidateQueries({ queryKey: memoryKeys.all(projectId) }),
+  });
+}
+
+export function useMemoryAction(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, action, on }: { id: string; action: "pin" | "verify" | "archive"; on: boolean }) =>
+      api.post(`/api/memory/${id}/${action}`, MemoryDto, { on }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: memoryKeys.all(projectId) }),
   });
 }

@@ -48,6 +48,7 @@ function MessageList({
           selected={selected === m.id}
           showChannel={showChannel}
           onOpenThread={onOpenThread}
+          canPromote={project.myRole !== null && !project.archivedAt}
         />
       ))}
     </div>
@@ -242,7 +243,7 @@ export function ProjectBoard() {
           // Wide screens: a third column. Narrow: a full-screen drawer.
           <div className={wide ? "" : "fixed inset-0 z-40 flex flex-col bg-background p-2"}>
             <div className={wide ? "sticky top-2 flex max-h-[calc(100dvh-5rem)] flex-col" : "flex min-h-0 flex-1 flex-col"}>
-              <ThreadPanel projectId={project.id} messageId={thread} canModerate={project.canManage} archived={archived} onClose={() => set("thread", null)} />
+              <ThreadPanel projectId={project.id} messageId={thread} canModerate={project.canManage} archived={archived} canPromote={project.myRole !== null && !archived} onClose={() => set("thread", null)} />
             </div>
           </div>
         )}

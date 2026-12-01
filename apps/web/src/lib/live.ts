@@ -1,7 +1,7 @@
 import { HubEvent } from "@repo/shared";
 import { useQueryClient } from "@tanstack/react-query";
 import { createContext, useContext, useEffect, useState } from "react";
-import { boardKeys } from "./queries";
+import { boardKeys, memoryKeys } from "./queries";
 
 export type LiveStatus = "connecting" | "live" | "offline";
 
@@ -31,6 +31,7 @@ export function useProjectEvents(projectId: string): LiveStatus {
         void qc.invalidateQueries({ queryKey: boardKeys.claims(projectId) });
         void qc.invalidateQueries({ queryKey: boardKeys.all(projectId) });
       }
+      if (t === "memory.written") void qc.invalidateQueries({ queryKey: memoryKeys.all(projectId) });
       if (t === "resync") void qc.invalidateQueries({ queryKey: ["projects", projectId] });
     };
     source.addEventListener("ready", () => setStatus("live"));

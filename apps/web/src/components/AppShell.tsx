@@ -1,4 +1,4 @@
-import { ChevronsUpDown, ClipboardList, FolderKanban, LogOut, MessagesSquare, Moon, PanelLeft, Plug, Settings, Sun, X } from "lucide-react";
+import { Brain, ChevronsUpDown, ClipboardList, FolderKanban, LogOut, MessagesSquare, Moon, PanelLeft, Plug, Settings, Sun, X } from "lucide-react";
 import { type ReactNode, createContext, useContext, useEffect, useState } from "react";
 import { NavLink, Outlet, useMatch } from "react-router";
 import { useMe, useProject, useSignOut } from "../lib/queries";
@@ -49,6 +49,9 @@ function ProjectNav({ projectId }: { projectId: string }) {
       </NavItem>
       <NavItem to={`${base}/work`} icon={<ClipboardList />}>
         Active work
+      </NavItem>
+      <NavItem to={`${base}/memory`} icon={<Brain />}>
+        Memory
       </NavItem>
       <NavItem to={`${base}/connect`} icon={<Plug />}>
         Connect

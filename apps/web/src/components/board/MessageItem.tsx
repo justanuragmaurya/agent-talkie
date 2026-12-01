@@ -1,11 +1,12 @@
 import type { MessageDto } from "@repo/shared";
-import { Bot, Hash, MessageSquare, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
+import { Bot, Brain, Hash, MessageSquare, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { errorMessage } from "../../lib/api";
 import { fullDate, relativeTime } from "../../lib/format";
 import { useDeleteMessage, useEditMessage, useMe } from "../../lib/queries";
 import { Markdown } from "../Markdown";
 import { Avatar, Badge, Button, ErrorText, Menu, MenuItem, Textarea, cx } from "../ui";
+import { PromoteDialog } from "./PromoteDialog";
 
 export const KIND_BADGE = {
   note: "secondary",
@@ -49,6 +50,7 @@ export function MessageItem({
   showChannel,
   onOpenThread,
   compact,
+  canPromote,
 }: {
   m: MessageDto;
   projectId: string;
@@ -59,12 +61,15 @@ export function MessageItem({
   onOpenThread?: (id: number) => void;
   /** Inside a thread: no reply button. */
   compact?: boolean;
+  /** Show "Save to memory" (members of a writable project). */
+  canPromote?: boolean;
 }) {
   const me = useMe();
   const edit = useEditMessage(projectId);
   const del = useDeleteMessage(projectId);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(m.body);
+  const [promoting, setPromoting] = useState(false);
   const mine = m.author.userId === me.data?.id;
   const canEdit = mine && m.author.tokenId === null && m.kind !== "claim";
   const canDelete = mine || canModerate;
@@ -81,7 +86,7 @@ export function MessageItem({
       <div className="min-w-0 flex-1">
         <div className="flex items-start justify-between gap-2">
           <AuthorLine m={m} showChannel={showChannel} />
-          {(canEdit || canDelete) && !editing && (
+          {(canEdit || canDelete || canPromote) && !editing && (
             <Menu
               align="end"
               trigger={(p) => (
@@ -92,6 +97,17 @@ export function MessageItem({
             >
               {(close) => (
                 <>
+                  {canPromote && (
+                    <MenuItem
+                      onClick={() => {
+                        close();
+                        setPromoting(true);
+                      }}
+                    >
+                      <Brain />
+                      Save to memory
+                    </MenuItem>
+                  )}
                   {canEdit && (
                     <MenuItem
                       onClick={() => {
@@ -165,6 +181,7 @@ export function MessageItem({
           </button>
         )}
       </div>
+      {promoting && <PromoteDialog projectId={projectId} message={m} onClose={() => setPromoting(false)} />}
     </article>
   );
 }

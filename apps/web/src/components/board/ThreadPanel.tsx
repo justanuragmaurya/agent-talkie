@@ -11,12 +11,14 @@ export function ThreadPanel({
   canModerate,
   archived,
   onClose,
+  canPromote,
 }: {
   projectId: string;
   messageId: number;
   canModerate: boolean;
   archived: boolean;
   onClose: () => void;
+  canPromote?: boolean;
 }) {
   const thread = useThread(projectId, messageId);
   return (
@@ -38,7 +40,7 @@ export function ThreadPanel({
           </div>
         ) : (
           <>
-            <MessageItem m={thread.data.root} projectId={projectId} canModerate={canModerate} compact />
+            <MessageItem m={thread.data.root} projectId={projectId} canModerate={canModerate} canPromote={canPromote} compact />
             <div className="flex items-center gap-2 px-4 py-1 text-xs text-muted-foreground">
               <span>
                 {thread.data.replies.length} {thread.data.replies.length === 1 ? "reply" : "replies"}
@@ -46,7 +48,7 @@ export function ThreadPanel({
               <span className="h-px flex-1 bg-border" />
             </div>
             {thread.data.replies.map((r) => (
-              <MessageItem key={r.id} m={r} projectId={projectId} canModerate={canModerate} compact />
+              <MessageItem key={r.id} m={r} projectId={projectId} canModerate={canModerate} canPromote={canPromote} compact />
             ))}
           </>
         )}

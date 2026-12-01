@@ -9,6 +9,8 @@ import { isUnauthorized } from "./lib/api";
 import { NotFound } from "./pages/NotFound";
 import { ProjectBoard } from "./pages/ProjectBoard";
 import { ProjectConnect } from "./pages/ProjectConnect";
+import { ProjectMemory } from "./pages/ProjectMemory";
+import { ProjectMemoryMap } from "./pages/ProjectMemoryMap";
 import { ProjectLayout } from "./pages/ProjectLayout";
 import { ProjectSettings } from "./pages/ProjectSettings";
 import { ProjectWork } from "./pages/ProjectWork";
@@ -42,6 +44,8 @@ const router = createBrowserRouter([
               { index: true, element: <Navigate to="board" replace /> },
               { path: "board", element: <ProjectBoard /> },
               { path: "work", element: <ProjectWork /> },
+              { path: "memory", element: <ProjectMemory /> },
+              { path: "memory/map", element: <ProjectMemoryMap /> },
               { path: "connect", element: <ProjectConnect /> },
               { path: "settings", element: <ProjectSettings /> },
             ],
