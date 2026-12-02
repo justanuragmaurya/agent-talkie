@@ -64,7 +64,13 @@ LOG_LEVEL=info
 
 ### 3. Configure GitHub
 
-In the repo, go to **Settings**:
+**Make the image private (once).** The first CI run on `main` creates the package `agent-talkie-hub`, and GitHub makes it public because the repo is public. Open https://github.com/users/justanuragmaurya/packages/container/agent-talkie-hub/settings, then **Danger Zone → Change visibility → Private**. It stays private for every later push. To check, an anonymous pull should now be refused:
+
+```bash
+docker logout ghcr.io; docker pull ghcr.io/justanuragmaurya/agent-talkie-hub:latest   # expect "denied"
+```
+
+Then, in the repo's **Settings**:
 
 1. **Environments → New environment** named `production`. Under *Deployment branches and tags*, choose **Selected branches** and add `main`. The AWS role only trusts this environment.
 2. **Secrets and variables → Actions → Variables** tab. Add these as **Repository** variables, not environment variables: the deploy job checks them before it enters the environment.
