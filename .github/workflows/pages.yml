@@ -1,0 +1,37 @@
+name: Guide site
+
+# Publishes guide.md as a web page on GitHub Pages. site/index.html renders
+# the Markdown in the browser, so the guide has one source: guide.md.
+on:
+  push:
+    branches: [main]
+    paths: [guide.md, site/**, .github/workflows/pages.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          mkdir -p _site
+          cp site/* _site/
+          cp guide.md _site/guide.md
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@v5
