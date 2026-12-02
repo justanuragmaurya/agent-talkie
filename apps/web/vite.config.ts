@@ -16,6 +16,7 @@ export default defineConfig({
       "/auth": { target: hub },
       "/mcp": { target: hub },
       "/healthz": { target: hub },
+      "/agent-kit": { target: hub },
     },
   },
   build: {

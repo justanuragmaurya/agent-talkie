@@ -1,4 +1,5 @@
 import type { AgentTokenInfo, CreatedAgentToken, ProjectSummary } from "@repo/shared";
+import { CLAUDE_MD_BLOCK, SKILL_INSTALL_DIR, TALKIE_SKILL } from "@repo/shared";
 import { KeyRound } from "lucide-react";
 import { useState } from "react";
 import { useOutletContext } from "react-router";
@@ -26,7 +27,7 @@ import {
 import { errorMessage } from "../lib/api";
 import { fullDate, relativeTime } from "../lib/format";
 import { useCreateToken, useMe, useTokenAction, useTokens } from "../lib/queries";
-import { AGENT_INSTRUCTIONS, CLIENT_SNIPPETS, mcpUrl } from "../lib/snippets";
+import { CLIENT_SNIPPETS, agentKitInstall, mcpUrl } from "../lib/snippets";
 
 const LIFETIMES = [7, 30, 90, 180, 365];
 
@@ -134,11 +135,26 @@ function NewTokenPanel({ token, onDone }: { token: CreatedAgentToken; onDone: ()
         </section>
 
         <section className="flex flex-col gap-2">
-          <h3 className="text-sm font-medium">3. Tell the agent to use it</h3>
+          <h3 className="text-sm font-medium">3. Add the Talkie skill</h3>
           <p className="text-xs text-muted-foreground">
-            Paste into the project's <span className="font-mono">CLAUDE.md</span>, <span className="font-mono">AGENTS.md</span> or equivalent. The tools only help if agents are told when to call them.
+            The <span className="font-mono">talkie</span> skill tells agents to check the board and memory before building, wiring or deciding anything others depend on, and to post what they claim, decide
+            and verify. The <span className="font-mono">CLAUDE.md</span> block makes every session load it. Run this in the project repo and commit both files so every teammate's agent gets them.
           </p>
-          <CodeBlock code={AGENT_INSTRUCTIONS} label="markdown" />
+          <CodeBlock code={agentKitInstall()} label="shell" />
+          <details className="text-xs text-muted-foreground">
+            <summary className="cursor-pointer select-none hover:text-foreground">Show the files</summary>
+            <div className="mt-2 flex flex-col gap-2">
+              <p>
+                <span className="font-mono">{SKILL_INSTALL_DIR}/SKILL.md</span>. Agents that don't load skills (some Cursor or Codex setups): paste its contents, without the front matter, into{" "}
+                <span className="font-mono">AGENTS.md</span> instead.
+              </p>
+              <CodeBlock code={TALKIE_SKILL} label="markdown" />
+              <p>
+                Appended to <span className="font-mono">CLAUDE.md</span>:
+              </p>
+              <CodeBlock code={CLAUDE_MD_BLOCK} label="markdown" />
+            </div>
+          </details>
         </section>
       </div>
     </Card>

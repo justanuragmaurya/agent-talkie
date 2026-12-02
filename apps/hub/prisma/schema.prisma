@@ -199,6 +199,8 @@ model Claim {
   title         String
   details       String                   @default("")
   scope         String[]                 @default([]) // paths, services, keywords
+  components    String[]                 @default([]) // normalised names, e.g. lambda:orders-handler
+  wires         String[]                 @default([]) // "from -> to", normalised
   holderUserId  String                   @map("holder_user_id") @db.Uuid
   holderTokenId String?                  @map("holder_token_id") @db.Uuid
   expiresAt     DateTime                 @map("expires_at") @db.Timestamptz

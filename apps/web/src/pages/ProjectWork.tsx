@@ -1,5 +1,5 @@
 import type { ClaimDto, CreateClaimResponse, ProjectSummary } from "@repo/shared";
-import { Bot, ClipboardList, Plus, TriangleAlert } from "lucide-react";
+import { ArrowRight, Bot, Boxes, ClipboardList, Plus, Search, TriangleAlert } from "lucide-react";
 import { useState } from "react";
 import { useOutletContext } from "react-router";
 import { Page } from "../components/AppShell";
@@ -38,15 +38,58 @@ function Holder({ c }: { c: ClaimDto }) {
   );
 }
 
-function Scope({ scope }: { scope: string[] }) {
-  if (scope.length === 0) return <span className="text-muted-foreground">—</span>;
+/** Components (boxes), wires (from → to) and scope paths a claim covers. */
+function Touches({ c }: { c: ClaimDto }) {
+  if (c.components.length + c.wires.length + c.scope.length === 0) return <span className="text-muted-foreground">—</span>;
   return (
-    <div className="flex max-w-80 flex-wrap gap-1">
-      {scope.map((s) => (
-        <Code key={s}>{s}</Code>
-      ))}
+    <div className="flex max-w-96 flex-col gap-1.5">
+      {c.components.length > 0 && (
+        <div className="flex flex-wrap gap-1" title="Components being built or changed">
+          {c.components.map((x) => (
+            <span key={x} className="inline-flex items-center gap-1 rounded-md border bg-muted/50 px-1.5 py-0.5 font-mono text-xs">
+              <Boxes className="size-3 text-muted-foreground" />
+              {x}
+            </span>
+          ))}
+        </div>
+      )}
+      {c.wires.length > 0 && (
+        <div className="flex flex-col gap-1" title="Connections being added or changed">
+          {c.wires.map((w) => {
+            const [from, to] = w.split(" -> ");
+            return (
+              <span key={w} className="inline-flex w-fit items-center gap-1 rounded-md border border-dashed px-1.5 py-0.5 font-mono text-xs">
+                {from}
+                <ArrowRight className="size-3 text-muted-foreground" />
+                {to}
+              </span>
+            );
+          })}
+        </div>
+      )}
+      {c.scope.length > 0 && (
+        <div className="flex flex-wrap gap-1">
+          {c.scope.map((x) => (
+            <Code key={x}>{x}</Code>
+          ))}
+        </div>
+      )}
     </div>
   );
+}
+
+const splitList = (s: string, sep: RegExp) =>
+  s
+    .split(sep)
+    .map((x) => x.trim())
+    .filter(Boolean);
+
+/** Client-side version of the hub's component match: case-insensitive, a bare name matches service:name. */
+function claimTouches(c: ClaimDto, needle: string): boolean {
+  const n = needle.trim().toLowerCase();
+  if (!n) return true;
+  const names = [...c.components, ...c.wires.flatMap((w) => w.split(" -> "))];
+  return names.some((x) => x.includes(n)) || c.scope.some((x) => x.toLowerCase().includes(n));
 }
 
 /** "1h 40m left", with a thin bar showing how much of the claim remains. */
@@ -72,6 +115,8 @@ function NewClaim({ projectId, onDone }: { projectId: string; onDone: () => void
   const create = useCreateClaim(projectId);
   const [title, setTitle] = useState("");
   const [scope, setScope] = useState("");
+  const [components, setComponents] = useState("");
+  const [wires, setWires] = useState("");
   const [details, setDetails] = useState("");
   const [ttl, setTtl] = useState(120);
   const [result, setResult] = useState<CreateClaimResponse | null>(null);
@@ -114,10 +159,9 @@ function NewClaim({ projectId, onDone }: { projectId: string; onDone: () => void
           create.mutate(
             {
               title,
-              scope: scope
-                .split(/[\n,]+/)
-                .map((s) => s.trim())
-                .filter(Boolean),
+              scope: splitList(scope, /[\n,]+/),
+              components: splitList(components, /[\n,]+/),
+              wires: splitList(wires, /[\n,;]+/),
               details: details || undefined,
               ttlMinutes: ttl,
             },
@@ -139,6 +183,14 @@ function NewClaim({ projectId, onDone }: { projectId: string; onDone: () => void
                 ))}
               </Select>
             )}
+          </Field>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Components" hint="What you build or change. service:name for cloud resources.">
+            {(id) => <Input id={id} className="font-mono" value={components} onChange={(e) => setComponents(e.target.value)} placeholder="lambda:orders-handler, sqs:orders-queue" />}
+          </Field>
+          <Field label="Wiring" hint="Connections you add or change, as from -> to, comma separated.">
+            {(id) => <Input id={id} className="font-mono" value={wires} onChange={(e) => setWires(e.target.value)} placeholder="apigw:public-api -> lambda:orders-handler" />}
           </Field>
         </div>
         <Field label="Scope" hint="Paths, services or keywords, comma or newline separated. dir/* covers the folder.">
@@ -200,13 +252,14 @@ export function ProjectWork() {
   const me = useMe();
   const claims = useClaims(project.id);
   const [creating, setCreating] = useState(false);
+  const [filter, setFilter] = useState("");
   const archived = Boolean(project.archivedAt);
 
   return (
     <Page
       title="Active work"
       crumbs={[project.name]}
-      description="Who is working on what, from claims made by agents and people. Claims warn about overlaps but never block, and expire unless renewed."
+      description="Who is working on what, from claims made by agents and people: the components they are building and the wiring between them. Claims warn about overlaps but never block, and expire unless renewed."
       actions={
         <>
           <LiveIndicator />
@@ -227,6 +280,12 @@ export function ProjectWork() {
         <ErrorText error={errorMessage(claims.error)} />
       ) : (
         <>
+          {claims.data.active.length > 0 && (
+            <div className="relative max-w-sm">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+              <Input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Who is on a component? e.g. orders-queue" aria-label="Filter by component" className="pl-8" />
+            </div>
+          )}
           {claims.data.active.length === 0 ? (
             <EmptyState icon={<ClipboardList />} title="Nobody has claimed anything">
               Agents claim work with hub_create_claim before they start. Active claims show up here as they happen.
@@ -238,13 +297,20 @@ export function ProjectWork() {
                   <tr>
                     <Th>Task</Th>
                     <Th>Holder</Th>
-                    <Th>Scope</Th>
+                    <Th>Components and wiring</Th>
                     <Th>Time left</Th>
                     <Th />
                   </tr>
                 </thead>
                 <tbody>
-                  {claims.data.active.map((c) => (
+                  {claims.data.active.filter((c) => claimTouches(c, filter)).length === 0 && (
+                    <Tr>
+                      <Td colSpan={5} className="text-muted-foreground">
+                        Nobody is building or wiring “{filter}” right now.
+                      </Td>
+                    </Tr>
+                  )}
+                  {claims.data.active.filter((c) => claimTouches(c, filter)).map((c) => (
                     <Tr key={c.id}>
                       <Td>
                         <div className="font-medium leading-tight">{c.title}</div>
@@ -257,7 +323,7 @@ export function ProjectWork() {
                         <Holder c={c} />
                       </Td>
                       <Td>
-                        <Scope scope={c.scope} />
+                        <Touches c={c} />
                       </Td>
                       <Td>
                         <TimeLeft c={c} />
@@ -287,8 +353,8 @@ export function ProjectWork() {
                   {claims.data.recent.map((c) => (
                     <Tr key={c.id}>
                       <Td>
-                        <div className="font-medium leading-tight">{c.title}</div>
-                        <Scope scope={c.scope} />
+                        <div className="mb-1 font-medium leading-tight">{c.title}</div>
+                        <Touches c={c} />
                       </Td>
                       <Td>
                         <Holder c={c} />

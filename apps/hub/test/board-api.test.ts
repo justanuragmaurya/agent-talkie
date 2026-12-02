@@ -143,8 +143,12 @@ describe("editing and deleting", () => {
 describe("claims from the web", () => {
   it("lists, creates with overlap warnings, renews and releases", async () => {
     const agentClaim = await createClaim(t.db, botActor(), { title: "IAM policy simulator", scope: ["envs/iam/*"] });
-    const created = await member.post(`/api/projects/${projectId}/claims`).set(csrf).send({ title: "IAM docs", scope: ["envs/iam/README.md"], ttlMinutes: 30 });
+    const created = await member
+      .post(`/api/projects/${projectId}/claims`)
+      .set(csrf)
+      .send({ title: "IAM docs", scope: ["envs/iam/README.md"], components: ["Docs Site"], wires: ["docs-site -> iam:readme"], ttlMinutes: 30 });
     expect(created.status).toBe(201);
+    expect(created.body.claim).toMatchObject({ components: ["docs-site"], wires: ["docs-site -> iam:readme"] });
     expect(created.body.claim.holder).toMatchObject({ name: "Manu", tokenId: null });
     expect(created.body.overlaps[0].claim.id).toBe(agentClaim.claim.id);
 

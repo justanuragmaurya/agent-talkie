@@ -4,7 +4,7 @@ import express, { type Express } from "express";
 import type { Logger } from "../logger.js";
 
 /** Paths owned by the server; never answered with the SPA's index.html. */
-const SERVER_PREFIXES = ["/api", "/auth", "/mcp", "/healthz"];
+const SERVER_PREFIXES = ["/api", "/auth", "/mcp", "/healthz", "/agent-kit"];
 
 /**
  * Serve the built UI from `dir`, with index.html as the fallback for client

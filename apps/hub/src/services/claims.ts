@@ -5,6 +5,7 @@ import { lockProject, notify } from "../events/notify.js";
 import { Prisma } from "../generated/prisma/client.js";
 import { assertNoSecrets, cleanList } from "../safety/guard.js";
 import { type BoardActor, assertProjectWritable, markOwnPostRead } from "./board.js";
+import { cleanWiring, touchesComponent, wiringOverlaps } from "./wiring.js";
 
 export const CLAIM_TTL_DEFAULT_MINUTES = 120;
 export const CLAIM_TTL_MAX_MINUTES = 1440;
@@ -15,6 +16,8 @@ export interface ClaimView {
   title: string;
   details: string;
   scope: string[];
+  components: string[];
+  wires: string[];
   holder: { userId: string; name: string; avatarUrl: string | null; tokenId: string | null; label: string | null };
   createdAt: Date;
   expiresAt: Date;
@@ -44,6 +47,8 @@ function toView(c: ClaimRow, now = Date.now()): ClaimView {
     title: c.title,
     details: c.details,
     scope: c.scope,
+    components: c.components,
+    wires: c.wires,
     holder: {
       userId: c.holderUserId,
       name: c.holderUser.name,
@@ -94,7 +99,13 @@ export function titlesSimilar(a: readonly string[], b: readonly string[]): boole
   return shared >= 2 || (shared >= 1 && Math.min(new Set(a).size, setB.size) === 1);
 }
 
-async function findOverlaps(db: DbOrTx, projectId: string, title: string, scope: string[]): Promise<Overlap[]> {
+async function findOverlaps(
+  db: DbOrTx,
+  projectId: string,
+  title: string,
+  scope: string[],
+  wiring: { components: string[]; wires: string[] },
+): Promise<Overlap[]> {
   const rows = await db.$queryRaw<{ id: string; lexemes: string[]; new_lexemes: string[] }[]>`
     select c.id,
            tsvector_to_array(to_tsvector('english', c.title)) as lexemes,
@@ -107,7 +118,7 @@ async function findOverlaps(db: DbOrTx, projectId: string, title: string, scope:
   for (const r of rows) {
     const c = byId.get(r.id);
     if (!c) continue;
-    const reasons = scopeOverlaps(scope, c.scope);
+    const reasons = [...wiringOverlaps(wiring, c), ...scopeOverlaps(scope, c.scope)];
     if (titlesSimilar(r.new_lexemes, r.lexemes)) reasons.push("similar title");
     if (reasons.length) hits.set(r.id, reasons);
   }
@@ -119,15 +130,21 @@ async function findOverlaps(db: DbOrTx, projectId: string, title: string, scope:
 export interface CreateClaimInput {
   title: string;
   scope: string[];
+  /** Components this work builds or changes, e.g. `lambda:orders-handler`. */
+  components?: string[];
+  /** Connections it adds or changes, as `from -> to`. */
+  wires?: string[];
   details?: string;
   ttlMinutes?: number;
 }
 
-function claimAnnouncement(title: string, scope: string[], details: string, ttlMinutes: number): string {
+function claimAnnouncement(title: string, scope: string[], components: string[], wires: string[], details: string, ttlMinutes: number): string {
   const h = Math.floor(ttlMinutes / 60);
   const m = ttlMinutes % 60;
   const hours = h === 0 ? `${m}m` : m === 0 ? `${h}h` : `${h}h ${m}m`;
   const lines = [`Claimed "${title}" for ${hours}.`];
+  if (components.length) lines.push(`Components: ${components.join(", ")}`);
+  if (wires.length) lines.push(`Wiring: ${wires.join(", ")}`);
   if (scope.length) lines.push(`Scope: ${scope.join(", ")}`);
   if (details) lines.push(details);
   return lines.join("\n");
@@ -142,6 +159,7 @@ export async function createClaim(db: Db, actor: BoardActor, input: CreateClaimI
   const title = input.title.trim();
   const details = (input.details ?? "").trim();
   const scope = cleanList(input.scope);
+  const { components, wires } = cleanWiring(input);
   const ttl = input.ttlMinutes ?? CLAIM_TTL_DEFAULT_MINUTES;
   if (!title) throw badRequest("Claim title is empty.");
   if (title.length > LIMITS.title) throw badRequest(`Title is too long (limit ${LIMITS.title} characters).`);
@@ -151,12 +169,12 @@ export async function createClaim(db: Db, actor: BoardActor, input: CreateClaimI
   if (!Number.isInteger(ttl) || ttl < 1 || ttl > CLAIM_TTL_MAX_MINUTES) {
     throw badRequest(`ttl_minutes must be between 1 and ${CLAIM_TTL_MAX_MINUTES}.`);
   }
-  assertNoSecrets(title, details, ...scope);
+  assertNoSecrets(title, details, ...scope, ...components, ...wires);
 
   return db.$transaction(async (tx) => {
     await assertProjectWritable(tx, actor.projectId);
     await lockProject(tx, actor.projectId);
-    const overlaps = await findOverlaps(tx, actor.projectId, title, scope);
+    const overlaps = await findOverlaps(tx, actor.projectId, title, scope, { components, wires });
     const general = await tx.channel.findUnique({
       where: { projectId_slug: { projectId: actor.projectId, slug: "general" } },
       select: { id: true },
@@ -170,6 +188,8 @@ export async function createClaim(db: Db, actor: BoardActor, input: CreateClaimI
         title,
         details,
         scope,
+        components,
+        wires,
         holderUserId: actor.userId,
         holderTokenId: actor.tokenId,
         expiresAt: new Date(Date.now() + ttl * MINUTE),
@@ -179,7 +199,7 @@ export async function createClaim(db: Db, actor: BoardActor, input: CreateClaimI
             projectId: actor.projectId,
             channelId,
             kind: "claim",
-            body: claimAnnouncement(title, scope, details, ttl),
+            body: claimAnnouncement(title, scope, components, wires, details, ttl),
             authorUserId: actor.userId,
             authorTokenId: actor.tokenId,
           },
@@ -202,14 +222,15 @@ export async function createClaim(db: Db, actor: BoardActor, input: CreateClaimI
 export async function listClaims(
   db: Db,
   actor: BoardActor,
-  input: { query?: string; includeRecentReleased?: boolean },
+  input: { query?: string; component?: string; includeRecentReleased?: boolean },
 ): Promise<{ active: ClaimView[]; recent: ClaimView[] }> {
   let ids: string[] | null = null;
   if (input.query?.trim()) {
     const rows = await db.$queryRaw<{ id: string }[]>`
       select c.id from claims c, websearch_to_tsquery('english', ${input.query}) q
       where c.project_id = ${actor.projectId}::uuid
-        and (c.search @@ q or exists (select 1 from unnest(c.scope) s where s ilike ${`%${input.query.trim()}%`}))`;
+        and (c.search @@ q or exists (
+          select 1 from unnest(c.scope || c.components || c.wires) s where s ilike ${`%${input.query.trim()}%`}))`;
     ids = rows.map((r) => r.id);
   }
   const idFilter = ids ? { id: { in: ids } } : {};
@@ -237,7 +258,10 @@ export async function listClaims(
         })
       : Promise.resolve([]),
   ]);
-  return { active: active.map((c) => toView(c)), recent: recent.map((c) => toView(c)) };
+  // Few active claims per project, so the component match runs here rather than in SQL.
+  const component = input.component?.trim();
+  const keep = (c: ClaimRow) => !component || touchesComponent(c, component);
+  return { active: active.filter(keep).map((c) => toView(c)), recent: recent.filter(keep).map((c) => toView(c)) };
 }
 
 // ---------------------------------------------------------------- renew / release

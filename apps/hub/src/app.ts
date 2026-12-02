@@ -1,5 +1,6 @@
 import path from "node:path";
 import express, { type Express } from "express";
+import { agentKitRouter } from "./api/agentKit.js";
 import { healthRouter } from "./api/health.js";
 import { errorHandler } from "./api/errors.js";
 import { apiRouter } from "./api/router.js";
@@ -47,6 +48,7 @@ export function createApp({ config, db, logger, google, tokenVerifier, events, m
   });
 
   app.use(healthRouter({ db, version: config.HUB_VERSION }));
+  app.use(agentKitRouter());
   app.use(
     authRouter({
       config,

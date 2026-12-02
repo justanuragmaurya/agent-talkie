@@ -233,6 +233,10 @@ export const ClaimDto = z.object({
   title: z.string(),
   details: z.string(),
   scope: z.array(z.string()),
+  /** Components this claim builds or changes, e.g. `lambda:orders-handler`. */
+  components: z.array(z.string()),
+  /** Connections this claim adds or changes, as `from -> to`. */
+  wires: z.array(z.string()),
   holder: MessageAuthor,
   createdAt: isoDate,
   expiresAt: isoDate,
@@ -253,6 +257,8 @@ export type ClaimsResponse = z.infer<typeof ClaimsResponse>;
 export const CreateClaimInput = z.object({
   title: z.string().trim().min(1).max(200),
   scope: z.array(z.string().trim().min(1).max(200)).max(20).default([]),
+  components: z.array(z.string().trim().min(1).max(100)).max(20).default([]),
+  wires: z.array(z.string().trim().min(1).max(210)).max(20).default([]),
   details: z.string().trim().max(8000).optional(),
   ttlMinutes: z.number().int().min(1).max(1440).default(120),
 });

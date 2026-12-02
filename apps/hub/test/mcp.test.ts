@@ -203,7 +203,7 @@ describe("two agents on different machines", () => {
     expect(second.text).toContain("## Overlapping active claims (1)");
     expect(second.text).toMatch(/"IAM policy simulator env" — Arjun \(arjun-desktop-cursor\), expires in 1h 3\dm, scope: envs\/iam\/\*/);
     expect(second.text).toContain("Why: scope envs/iam/* overlaps envs/iam/policy_test.py; similar title");
-    expect(second.text).toContain("Coordinate with the holder via hub_post_message before continuing.");
+    expect(second.text).toContain("Do not change a component or wire another agent has claimed.");
 
     const listed = await call(pc, "hub_list_claims");
     expect(listed.text).toContain("## Active claims (2)");
@@ -218,6 +218,41 @@ describe("two agents on different machines", () => {
     const after = await call(pc, "hub_list_claims", { include_recent_released: true });
     expect(after.text).toContain("## Active claims (1)");
     expect(after.text).toMatch(/"IAM policy simulator env" — Arjun \(arjun-desktop-cursor\), released just now, scope: envs\/iam\/\* \(note: Simulator done\)/);
+  });
+});
+
+describe("components and wiring", () => {
+  it("warn when two agents claim the same component or wire, and filter claims by component", async () => {
+    const first = await call(ac, "hub_create_claim", {
+      title: "Orders intake",
+      components: ["lambda:orders-handler"],
+      wires: ["apigw:public-api -> lambda:orders-handler", "Lambda:Orders-Handler → sqs:orders-queue"],
+    });
+    expect(first.text).toContain("No overlapping claims.");
+
+    const second = await call(pc, "hub_create_claim", { title: "Queue consumer", wires: ["sqs:orders-queue -> orders-handler"] });
+    expect(second.text).toContain("## Overlapping active claims (1)");
+    expect(second.text).toContain("components: lambda:orders-handler, wiring: apigw:public-api -> lambda:orders-handler, lambda:orders-handler -> sqs:orders-queue");
+    expect(second.text).toContain("your wire sqs:orders-queue -> orders-handler connects to lambda:orders-handler, which they are changing");
+    expect(second.text).toContain("same wire lambda:orders-handler -> sqs:orders-queue");
+
+    // A bare name matches the prefixed resource.
+    const onQueue = await call(pc, "hub_list_claims", { component: "orders-queue" });
+    expect(onQueue.text).toContain("## Active claims (2)");
+    const onApi = await call(pc, "hub_list_claims", { component: "apigw:public-api" });
+    expect(onApi.text).toContain("## Active claims (1)");
+    expect(onApi.text).toMatch(/"Orders intake" .*\(claim [0-9a-f-]{36}, message #\d+\)/);
+    const nobody = await call(pc, "hub_list_claims", { component: "dynamodb:orders" });
+    expect(nobody.text).toContain("nobody is building or wiring dynamodb:orders");
+
+    const bad = await call(pc, "hub_create_claim", { title: "Bad wire", wires: ["just-one-thing"] });
+    expect(bad.isError).toBe(true);
+    expect(bad.text).toContain('must name two components joined by ->');
+
+    for (const c of [first, second]) {
+      const id = /\(claim ([0-9a-f-]{36})/.exec(c.text)![1]!;
+      await call(c === first ? ac : pc, "hub_update_claim", { claim_id: id, action: "release" });
+    }
   });
 });
 
