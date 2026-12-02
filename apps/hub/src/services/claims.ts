@@ -144,7 +144,7 @@ function claimAnnouncement(title: string, scope: string[], components: string[],
   const hours = h === 0 ? `${m}m` : m === 0 ? `${h}h` : `${h}h ${m}m`;
   const lines = [`Claimed "${title}" for ${hours}.`];
   if (components.length) lines.push(`Components: ${components.join(", ")}`);
-  if (wires.length) lines.push(`Wiring: ${wires.join(", ")}`);
+  if (wires.length) lines.push(`Wiring (each covers both directions): ${wires.join(", ")}`);
   if (scope.length) lines.push(`Scope: ${scope.join(", ")}`);
   if (details) lines.push(details);
   return lines.join("\n");

@@ -67,7 +67,7 @@ You keep working as usual. Here is what happens around you, and where you come i
 | When | Your agent | You |
 |---|---|---|
 | **Session start** | Reads the brief: project summary, pinned memory, active claims, open questions, unread messages. | Nothing. Ask it "what's happening on Talkie?" if you want a summary. |
-| **Before starting a task** | Checks who is on each component it will touch, searches memory, then claims the components and wires it is about to change. | If it reports a conflict, decide: wait, take another part, or talk to the teammate. |
+| **Before starting a task** | Checks who is on each component it will touch, searches memory, then claims the components and wires it is about to change. A claimed wire covers both directions. | If it reports a conflict, decide: wait, take another part, or talk to the teammate. |
 | **Before a shared decision** | Searches memory and the board for what the team already decided, and follows it. | If it disagrees with an existing decision, it posts a question instead of overriding. Weigh in on the board. |
 | **After a shared decision** | Posts it to the board: what, why, which components and wires, what others must change. Lasting ones also go to memory. | Nothing. Correct it on the board if it's wrong. |
 | **Verifying wiring** | Looks for a recent check first, claims the check, then posts one line per link: verified, broken or missing. | Nothing. Broken links on someone else's component become blockers on their claim. |
@@ -122,7 +122,7 @@ Overlap warnings only work when everyone uses the same names. Agree on them as a
 
 Case and spaces don't matter (`Orders Handler` becomes `orders-handler`). A bare name matches its prefixed form, so `orders-queue` matches `sqs:orders-queue`. Two different services with the same name, like `sqs:orders` and `dynamodb:orders`, are different components.
 
-**Wires** are connections that make one component call, trigger, read or write another, written `from -> to`:
+**Wires** are connections that make one component call, trigger, read or write another, written `from -> to`. **A wire covers both directions:** whoever claims `x -> y` also holds `y -> x`, and other agents leave both alone. Both ends' config and permissions are one piece of work.
 
 | Kind of wire | Example |
 |---|---|
@@ -134,7 +134,7 @@ Case and spaces don't matter (`Orders Handler` becomes `orders-handler`). A bare
 
 A claim gets an overlap warning when another active claim:
 - changes the **same component**
-- changes the **same wire**, in either direction
+- changes the **same wire**, in either direction (`y -> x` collides with a claimed `x -> y`)
 - has a **wire into a component** this claim is changing, or the reverse
 - changes a **different wire on the same component**: both will edit its config or permissions
 

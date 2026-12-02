@@ -7,6 +7,10 @@ import { badRequest } from "../errors.js";
  * resource (`lambda:orders-handler`, `sqs:orders-queue`). A wire is a
  * connection between two components (`lambda:orders-handler -> sqs:orders-queue`):
  * an event source, a permission, a route, an import.
+ *
+ * A claimed wire covers the connection in both directions: whoever claims
+ * `x -> y` also holds `y -> x`, since both sides' config and permissions
+ * are the same piece of work.
  */
 
 const ARROW = /\s*(?:->|=>|→)\s*/;
@@ -53,6 +57,7 @@ export function sameComponent(a: string, b: string): boolean {
   return pa !== pb && bare(a) === bare(b);
 }
 
+/** Same connection, in either direction. */
 export function sameWire(a: string, b: string): boolean {
   const [a1, a2] = wireEnds(a);
   const [b1, b2] = wireEnds(b);
@@ -92,7 +97,9 @@ export function wiringOverlaps(mine: Wiring, theirs: Wiring): string[] {
     for (const d of theirs.components) if (wireEnds(w).some((e) => sameComponent(e, d))) reasons.add(`your wire ${w} connects to ${d}, which they are changing`);
     for (const v of theirs.wires) {
       if (sameWire(w, v)) {
-        reasons.add(`same wire ${v}`);
+        const [w1] = wireEnds(w);
+        const [v1] = wireEnds(v);
+        reasons.add(sameComponent(w1, v1) ? `same wire ${v}` : `their wire ${v} also covers ${w}: a claimed wire covers both directions`);
         continue;
       }
       for (const e of wireEnds(w)) {

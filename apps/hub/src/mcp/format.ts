@@ -48,7 +48,7 @@ export function messageLine(m: MessageView, opts: { full?: boolean } = {}): stri
 export function claimLine(c: ClaimView): string {
   const when = c.status === "active" ? `expires ${relative(c.expiresAt)}` : c.status === "released" ? `released ${relative(c.releasedAt!)}` : `expired ${relative(c.expiresAt)}`;
   const components = c.components.length ? `, components: ${c.components.join(", ")}` : "";
-  const wires = c.wires.length ? `, wiring: ${c.wires.join(", ")}` : "";
+  const wires = c.wires.length ? `, wiring (both directions): ${c.wires.join(", ")}` : "";
   const scope = `${components}${wires}${c.scope.length ? `, scope: ${c.scope.join(", ")}` : ""}`;
   const note = c.releaseNote ? ` (note: ${truncate(c.releaseNote, 120)})` : "";
   return `- "${c.title}" — ${origin(c.holder)}, ${when}${scope}${note} (claim ${c.id}${c.messageId ? `, message #${c.messageId}` : ""})`;

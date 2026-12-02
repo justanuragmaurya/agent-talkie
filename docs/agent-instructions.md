@@ -4,7 +4,7 @@ Agents only use Talkie well when told when to call it. A project gets that from 
 
 | File | What it does |
 |---|---|
-| `.claude/skills/talkie/SKILL.md` | The `talkie` skill: check the board and memory before building, wiring or deciding anything others depend on; claim components and wires before touching them; post shared decisions; record wiring checks; release claims with an outcome. |
+| `.claude/skills/talkie/SKILL.md` | The `talkie` skill: check the board and memory before building, wiring or deciding anything others depend on; claim components and wires before touching them (a claimed wire `x -> y` also covers `y -> x`); post shared decisions; record wiring checks; release claims with an outcome. |
 | A block appended to `CLAUDE.md` | Tells every session to load the `talkie` skill before any other work. |
 
 Commit both, so every teammate's agent picks them up.

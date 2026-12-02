@@ -54,7 +54,7 @@ function Touches({ c }: { c: ClaimDto }) {
         </div>
       )}
       {c.wires.length > 0 && (
-        <div className="flex flex-col gap-1" title="Connections being added or changed">
+        <div className="flex flex-col gap-1" title="Connections being added or changed. Each covers both directions.">
           {c.wires.map((w) => {
             const [from, to] = w.split(" -> ");
             return (
@@ -189,7 +189,7 @@ function NewClaim({ projectId, onDone }: { projectId: string; onDone: () => void
           <Field label="Components" hint="What you build or change. service:name for cloud resources.">
             {(id) => <Input id={id} className="font-mono" value={components} onChange={(e) => setComponents(e.target.value)} placeholder="lambda:orders-handler, sqs:orders-queue" />}
           </Field>
-          <Field label="Wiring" hint="Connections you add or change, as from -> to, comma separated.">
+          <Field label="Wiring" hint="Connections you add or change, as from -> to, comma separated. Each covers both directions.">
             {(id) => <Input id={id} className="font-mono" value={wires} onChange={(e) => setWires(e.target.value)} placeholder="apigw:public-api -> lambda:orders-handler" />}
           </Field>
         </div>

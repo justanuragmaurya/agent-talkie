@@ -203,7 +203,7 @@ describe("two agents on different machines", () => {
     expect(second.text).toContain("## Overlapping active claims (1)");
     expect(second.text).toMatch(/"IAM policy simulator env" — Arjun \(arjun-desktop-cursor\), expires in 1h 3\dm, scope: envs\/iam\/\*/);
     expect(second.text).toContain("Why: scope envs/iam/* overlaps envs/iam/policy_test.py; similar title");
-    expect(second.text).toContain("Do not change a component or wire another agent has claimed.");
+    expect(second.text).toContain("Do not change a component or wire another agent has claimed");
 
     const listed = await call(pc, "hub_list_claims");
     expect(listed.text).toContain("## Active claims (2)");
@@ -232,9 +232,17 @@ describe("components and wiring", () => {
 
     const second = await call(pc, "hub_create_claim", { title: "Queue consumer", wires: ["sqs:orders-queue -> orders-handler"] });
     expect(second.text).toContain("## Overlapping active claims (1)");
-    expect(second.text).toContain("components: lambda:orders-handler, wiring: apigw:public-api -> lambda:orders-handler, lambda:orders-handler -> sqs:orders-queue");
+    expect(second.text).toContain(
+      "components: lambda:orders-handler, wiring (both directions): apigw:public-api -> lambda:orders-handler, lambda:orders-handler -> sqs:orders-queue",
+    );
     expect(second.text).toContain("your wire sqs:orders-queue -> orders-handler connects to lambda:orders-handler, which they are changing");
-    expect(second.text).toContain("same wire lambda:orders-handler -> sqs:orders-queue");
+    // The reverse of a claimed wire is the holder's too.
+    expect(second.text).toContain(
+      "their wire lambda:orders-handler -> sqs:orders-queue also covers sqs:orders-queue -> orders-handler: a claimed wire covers both directions",
+    );
+    expect(second.text).toContain("(a claimed wire covers both directions)");
+    const announced = await t.db.message.findFirstOrThrow({ where: { kind: "claim", body: { contains: "Orders intake" } } });
+    expect(announced.body).toContain("Wiring (each covers both directions): apigw:public-api -> lambda:orders-handler");
 
     // A bare name matches the prefixed resource.
     const onQueue = await call(pc, "hub_list_claims", { component: "orders-queue" });

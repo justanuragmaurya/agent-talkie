@@ -12,7 +12,7 @@ import { type MemoryBackends, type MemoryView, getMemory, searchMemory, writeMem
 import { ResponseBuilder, claimLine, memoryFull, memoryLine, messageLine, overlapLines, truncate } from "./format.js";
 
 export const HUB_INSTRUCTIONS = `Talkie is your team's shared board and memory. Other developers' agents read and write it while you work. If the project has the talkie skill, load it and follow it; this is the short version.
-- Session start: call hub_get_brief. Components and wires in active claims belong to their holders until released.
+- Session start: call hub_get_brief. Components and wires in active claims belong to their holders until released. A claimed wire covers both directions: if x -> y is claimed, y -> x belongs to the same holder.
 - Before starting work: hub_list_claims with component for each component you will touch, then hub_create_claim listing every component you will build or change and every wire (from -> to connection: route, trigger, subscription, IAM grant, config pointing at another component) you will add or change. On an overlap, ask the holder by replying to their claim message and work on unclaimed parts until they answer.
 - Before a decision other developers depend on (interfaces, wiring, infrastructure, IAM, dependencies, data shapes, conventions): check hub_search_memory and hub_search_board, and follow what the team already decided.
 - After making one: post it with hub_post_message kind decision (what, why, components and wires affected, what others must change); lasting ones also go to hub_write_memory.
@@ -278,7 +278,7 @@ export function createMcpServer(deps: { db: Db; logger: Logger; memory?: MemoryB
     {
       title: "Claim a task",
       description:
-        "Announce work before you start it, so teammates' agents don't duplicate it or change the same component or connection under you. Name the components you will build or change and the wires (connections between components) you will add or change. Always succeeds; overlapping active claims (same component, same wire, a wire into a component someone is changing, shared paths or a similar title) are returned so you can coordinate. Claims expire after ttl_minutes unless renewed; release yours with hub_update_claim when done.",
+        "Announce work before you start it, so teammates' agents don't duplicate it or change the same component or connection under you. Name the components you will build or change and the wires (connections between components) you will add or change. A wire covers both directions: claiming x -> y also claims y -> x. Always succeeds; overlapping active claims (same component, same wire in either direction, a wire into a component someone is changing, shared paths or a similar title) are returned so you can coordinate. Claims expire after ttl_minutes unless renewed; release yours with hub_update_claim when done.",
       inputSchema: z.object({
         title: z.string().min(1).max(200).describe('Short description of the work, e.g. "Reward function for S3 mock"'),
         scope: z
@@ -298,7 +298,7 @@ export function createMcpServer(deps: { db: Db; logger: Logger; memory?: MemoryB
           .max(20)
           .default([])
           .describe(
-            'Connections you will add or change, as "from -> to", e.g. "apigw:public-api -> lambda:orders-handler", "lambda:orders-handler -> sqs:orders-queue". Include the permission or trigger side as its own wire when it is separate work',
+            'Connections you will add or change, as "from -> to", e.g. "apigw:public-api -> lambda:orders-handler", "lambda:orders-handler -> sqs:orders-queue". Include the permission or trigger side as its own wire when it is separate work. A wire covers both directions: x -> y also claims y -> x',
           ),
         details: z.string().max(8000).optional().describe("Optional plan or context"),
         ttl_minutes: z.number().int().min(1).max(1440).default(120).describe("How long the claim lasts before expiring (max 1440)"),
@@ -322,7 +322,7 @@ export function createMcpServer(deps: { db: Db; logger: Logger; memory?: MemoryB
       if (r.overlaps.length) {
         lines.push(`\n## Overlapping active claims (${r.overlaps.length})`, ...overlapLines(r.overlaps));
         lines.push(
-          "\nDo not change a component or wire another agent has claimed. Post a question to the holder with hub_post_message (reply_to their claim's message) and work on something else until they answer or release it.",
+          "\nDo not change a component or wire another agent has claimed (a claimed wire covers both directions). Post a question to the holder with hub_post_message (reply_to their claim's message) and work on something else until they answer or release it.",
         );
       } else {
         lines.push("No overlapping claims.");

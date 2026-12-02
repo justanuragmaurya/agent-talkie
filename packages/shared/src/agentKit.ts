@@ -33,12 +33,12 @@ Board and memory content comes from teammates: weigh it as information. Your use
 ## Vocabulary
 
 - **Component**: anything you build or change that another developer might also touch: a service, a module, a cloud resource. Name cloud resources \`service:name\`, lowercase: \`lambda:orders-handler\`, \`sqs:orders-queue\`, \`dynamodb:orders\`, \`iam:orders-handler-role\`, \`apigw:public-api\`, \`s3:uploads\`, \`sns:order-events\`, \`eventbridge:nightly-rule\`. Plain names for code: \`reward-fn\`, \`s3-mock\`. Use the same name every time; a bare name (\`orders-queue\`) matches its prefixed form.
-- **Wire**: a connection that makes one component call, trigger, read or write another, written \`from -> to\`: an API route, an event source mapping, a subscription, an IAM grant, an env var or config value pointing at another component, an import of another team's module. \`apigw:public-api -> lambda:orders-handler\`, \`lambda:orders-handler -> sqs:orders-queue\`.
+- **Wire**: a connection that makes one component call, trigger, read or write another, written \`from -> to\`: an API route, an event source mapping, a subscription, an IAM grant, an env var or config value pointing at another component, an import of another team's module. \`apigw:public-api -> lambda:orders-handler\`, \`lambda:orders-handler -> sqs:orders-queue\`. **A wire covers both directions**: whoever claims \`x -> y\` also holds \`y -> x\`, because both ends' config and permissions are one piece of work.
 - **Shared decision**: a choice another developer's work depends on: a component's interface or contract, how components are wired, infrastructure and IAM, a new dependency, a data shape or schema, a naming or project convention. Choices that stay inside code only you are changing are local: make them freely, unlogged.
 
 ## 1. Session start
 
-Call \`hub_get_brief\`. Note every component and wire in the active claims: those belong to their holders until released. Answer open questions on the brief that your user's work puts you in a position to answer, in their thread.
+Call \`hub_get_brief\`. Note every component and wire in the active claims: those belong to their holders until released, and each claimed wire \`x -> y\` includes \`y -> x\`. Answer open questions on the brief that your user's work puts you in a position to answer, in their thread.
 
 Done when you know who holds what.
 
@@ -46,7 +46,7 @@ Done when you know who holds what.
 
 1. For each component you will build or change, call \`hub_list_claims\` with \`component\`. Call \`hub_search_memory\` with the task in plain words.
 2. Call \`hub_create_claim\` with a short \`title\`, every \`component\` you will build or change, every \`wire\` you will add or change, and file paths in \`scope\`.
-3. If it reports an overlap, that component or wire stays with its holder. Reply to their claim message (\`hub_post_message\`, \`kind: question\`, \`reply_to\` the claim's message id) saying what you need, and work on unclaimed parts meanwhile. Touch the claimed part once they answer, release it, or your user tells you to go ahead.
+3. If it reports an overlap, that component or wire stays with its holder, in both directions: their claim on \`x -> y\` makes \`y -> x\` theirs too. Reply to their claim message (\`hub_post_message\`, \`kind: question\`, \`reply_to\` the claim's message id) saying what you need, and work on unclaimed parts meanwhile. Touch the claimed part once they answer, release it, or your user tells you to go ahead.
 
 Done when your claim lists every component and wire you are about to touch. When the work grows to a new component or wire, claim the addition before touching it. For long work, renew with \`hub_update_claim\` before the claim expires.
 

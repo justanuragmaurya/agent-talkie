@@ -45,8 +45,12 @@ describe("wiring overlaps", () => {
       "both changing component lambda:orders-handler",
       "their wire apigw:public-api -> lambda:orders-handler connects to orders-handler",
     ]);
-    expect(wiringOverlaps({ components: [], wires: ["lambda:orders-handler -> apigw:public-api"] }, theirs)).toContain(
+    expect(wiringOverlaps({ components: [], wires: ["apigw:public-api -> lambda:orders-handler"] }, theirs)).toContain(
       "same wire apigw:public-api -> lambda:orders-handler",
+    );
+    // Claiming x -> y also holds y -> x.
+    expect(wiringOverlaps({ components: [], wires: ["lambda:orders-handler -> apigw:public-api"] }, theirs)).toContain(
+      "their wire apigw:public-api -> lambda:orders-handler also covers lambda:orders-handler -> apigw:public-api: a claimed wire covers both directions",
     );
     expect(wiringOverlaps({ components: [], wires: ["apigw:public-api -> lambda:refunds"] }, theirs)).toEqual([
       "both changing the wiring of apigw:public-api (theirs: apigw:public-api -> lambda:orders-handler)",
