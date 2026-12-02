@@ -1,6 +1,8 @@
 # Production stack (plan section 13).
 #   cp deploy/.env.example deploy/.env    # then fill it in
 #   docker compose -f deploy/docker-compose.yml up -d --build
+# On the AWS server, CI deploys a prebuilt image instead (docs/deploy.md):
+# deploy/server/deploy.sh sets HUB_IMAGE_REPO and HUB_VERSION and pulls.
 name: agent-hub
 
 services:
@@ -27,7 +29,7 @@ services:
       dockerfile: apps/hub/Dockerfile
       args:
         HUB_VERSION: ${HUB_VERSION:-dev}
-    image: agent-hub/hub:${HUB_VERSION:-dev}
+    image: ${HUB_IMAGE_REPO:-agent-hub/hub}:${HUB_VERSION:-dev}
     restart: unless-stopped
     env_file: .env
     environment:

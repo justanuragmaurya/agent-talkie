@@ -1,13 +1,20 @@
 name: CI
 
+# Every push to main that passes runs the deploy job (docs/deploy.md), once
+# the AWS variables are set. "Run workflow" on main redeploys by hand.
 on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch:
 
+# Superseded PR runs are cancelled; main runs finish, so a deploy is never cut off.
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
 
 jobs:
   check:
@@ -31,14 +38,94 @@ jobs:
     name: Build hub image
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    env:
+      # Pushed (private, to GitHub's registry) only from main.
+      PUSH: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+    outputs:
+      image: ${{ steps.name.outputs.image }}
     steps:
       - uses: actions/checkout@v7
+      - id: name
+        run: echo "image=ghcr.io/${GITHUB_REPOSITORY,,}-hub" >> "$GITHUB_OUTPUT"
       - uses: docker/setup-buildx-action@v4
+      - if: env.PUSH == 'true'
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
       - uses: docker/build-push-action@v7
         with:
           context: .
           file: apps/hub/Dockerfile
-          push: false
+          platforms: linux/amd64
+          push: ${{ env.PUSH == 'true' }}
+          tags: |
+            ${{ steps.name.outputs.image }}:${{ github.sha }}
+            ${{ steps.name.outputs.image }}:latest
           build-args: HUB_VERSION=${{ github.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  deploy:
+    name: Deploy to AWS
+    needs: [check, docker]
+    # Skipped until the repository variables from docs/deploy.md are set.
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.EC2_INSTANCE_ID != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: production
+      url: ${{ vars.HUB_HOST && format('https://{0}', vars.HUB_HOST) || '' }}
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write # sign in to AWS with GitHub's OIDC token, no stored keys
+    env:
+      INSTANCE_ID: ${{ vars.EC2_INSTANCE_ID }}
+      HUB_HOST: ${{ vars.HUB_HOST }}
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Run deploy.sh on the server
+        run: |
+          script="https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/deploy/server/deploy.sh"
+          cmd="curl -fsSL --retry 3 '$script' -o /opt/talkie/deploy.sh && bash /opt/talkie/deploy.sh $GITHUB_SHA"
+          id=$(aws ssm send-command \
+            --instance-ids "$INSTANCE_ID" \
+            --document-name AWS-RunShellScript \
+            --comment "Deploy ${GITHUB_SHA::7}" \
+            --parameters "$(jq -cn --arg c "$cmd" '{commands: [$c], executionTimeout: ["900"]}')" \
+            --query Command.CommandId --output text)
+          echo "SSM command $id"
+          status=Pending
+          for _ in $(seq 1 100); do
+            sleep 10
+            status=$(aws ssm get-command-invocation --command-id "$id" --instance-id "$INSTANCE_ID" \
+              --query Status --output text 2>/dev/null || echo Pending)
+            case $status in Pending|InProgress|Delayed) continue ;; *) break ;; esac
+          done
+          aws ssm get-command-invocation --command-id "$id" --instance-id "$INSTANCE_ID" \
+            --query '[StandardOutputContent, StandardErrorContent]' --output text || true
+          echo "Status: $status"
+          [ "$status" = Success ]
+
+      - name: Check the live hub
+        if: env.HUB_HOST != ''
+        run: |
+          for _ in $(seq 1 30); do
+            if curl -fsS "https://$HUB_HOST/healthz" | jq -e --arg v "$GITHUB_SHA" '.status == "ok" and .version == $v'; then
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "https://$HUB_HOST/healthz did not report version $GITHUB_SHA" >&2
+          exit 1

@@ -1,0 +1,302 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Talkie hub (docs/deploy.md): one EC2 server running Docker Compose behind an
+  Elastic IP, a data volume for Postgres, an S3 bucket for nightly database
+  backups, and an IAM role GitHub Actions assumes to deploy over SSM.
+
+Parameters:
+  InstanceType:
+    Type: String
+    Default: t3.medium
+    AllowedValues: [t3.small, t3.medium, t3.large, t3.xlarge]
+    Description: x86 instance. 4 GB (t3.medium) fits the hub, Postgres, Chroma and the embedding model.
+  RootVolumeGiB:
+    Type: Number
+    Default: 30
+    MinValue: 20
+    Description: OS, Docker images (about 3 GB) and the embedding model cache.
+  DataVolumeGiB:
+    Type: Number
+    Default: 20
+    MinValue: 10
+    Description: Postgres data. Kept when the stack or the instance is deleted or replaced.
+  LatestAmiId:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64
+    Description: Amazon Linux 2023. Stack updates pick up a newer AMI and replace the instance; the data volume and Elastic IP carry over (then re-run the deploy).
+  ComposeVersion:
+    Type: String
+    Default: v5.8.0
+    Description: Docker Compose plugin release installed on the server.
+  GitHubRepo:
+    Type: String
+    Default: justanuragmaurya/agent-talkie
+    Description: owner/repo allowed to deploy, and where the server fetches deploy files and the image.
+  GitHubOidcProviderArn:
+    Type: String
+    Default: ""
+    Description: Leave empty to create GitHub's OIDC provider. If this account already has token.actions.githubusercontent.com (IAM > Identity providers), paste its ARN.
+  ParameterPrefix:
+    Type: String
+    Default: /talkie/prod
+    AllowedPattern: "^/[A-Za-z0-9_./-]+[^/]$"
+    Description: Parameter Store path holding the env file (<prefix>/env) and the image pull token (<prefix>/ghcr-token).
+  BackupRetentionDays:
+    Type: Number
+    Default: 30
+    MinValue: 1
+    Description: Days to keep nightly database dumps in S3.
+
+Conditions:
+  CreateOidcProvider: !Equals [!Ref GitHubOidcProviderArn, ""]
+
+Resources:
+  # ------------------------------------------------------------------ backups
+  BackupBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      VersioningConfiguration:
+        Status: Enabled
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      LifecycleConfiguration:
+        Rules:
+          - Id: expire-old-dumps
+            Status: Enabled
+            Prefix: postgres/
+            ExpirationInDays: !Ref BackupRetentionDays
+            NoncurrentVersionExpiration:
+              NoncurrentDays: 7
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 2
+
+  BackupBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref BackupBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: "*"
+            Action: "s3:*"
+            Resource:
+              - !GetAtt BackupBucket.Arn
+              - !Sub "${BackupBucket.Arn}/*"
+            Condition:
+              Bool:
+                aws:SecureTransport: "false"
+
+  # ------------------------------------------------------------------ server
+  SecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Talkie hub - HTTPS and the HTTP redirect / certificate challenge. No SSH; use Session Manager.
+      SecurityGroupIngress:
+        - { IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: 0.0.0.0/0, Description: HTTPS }
+        - { IpProtocol: udp, FromPort: 443, ToPort: 443, CidrIp: 0.0.0.0/0, Description: HTTP/3 }
+        - { IpProtocol: tcp, FromPort: 80, ToPort: 80, CidrIp: 0.0.0.0/0, Description: "Let's Encrypt challenge and redirect to HTTPS" }
+      Tags:
+        - { Key: Name, Value: talkie-hub }
+
+  InstanceRole:
+    Type: AWS::IAM::Role
+    Properties:
+      Description: Talkie server - Session Manager, deploy commands, its own parameters, backups.
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: ec2.amazonaws.com }
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/AmazonSSMManagedInstanceCore"
+      Policies:
+        - PolicyName: talkie-server
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: Backups
+                Effect: Allow
+                Action: [s3:PutObject, s3:GetObject]
+                Resource: !Sub "${BackupBucket.Arn}/postgres/*"
+              - Sid: ListBackups
+                Effect: Allow
+                Action: s3:ListBucket
+                Resource: !GetAtt BackupBucket.Arn
+              - Sid: ReadOwnParameters
+                Effect: Allow
+                Action: [ssm:GetParameter, ssm:GetParameters]
+                Resource: !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${ParameterPrefix}/*"
+              - Sid: AttachDataVolume
+                Effect: Allow
+                Action: ec2:AttachVolume
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:volume/${DataVolume}"
+                  - !Sub "arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:instance/*"
+              - Sid: DecryptSecureStrings
+                Effect: Allow
+                Action: kms:Decrypt
+                Resource: "*"
+                Condition:
+                  StringEquals:
+                    kms:ViaService: !Sub "ssm.${AWS::Region}.amazonaws.com"
+
+  InstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      Roles: [!Ref InstanceRole]
+
+  # Postgres lives here, not on the root volume, so replacing the instance
+  # (e.g. after a newer AMI) keeps the database. Same AZ as the instance;
+  # the instance attaches it itself on first boot (see UserData).
+  DataVolume:
+    Type: AWS::EC2::Volume
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      AvailabilityZone: !Select [0, !GetAZs ""]
+      Size: !Ref DataVolumeGiB
+      VolumeType: gp3
+      Encrypted: true
+      Tags:
+        - { Key: Name, Value: talkie-data }
+
+  Instance:
+    Type: AWS::EC2::Instance
+    Properties:
+      ImageId: !Ref LatestAmiId
+      InstanceType: !Ref InstanceType
+      AvailabilityZone: !Select [0, !GetAZs ""]
+      IamInstanceProfile: !Ref InstanceProfile
+      SecurityGroupIds: [!GetAtt SecurityGroup.GroupId]
+      BlockDeviceMappings:
+        - DeviceName: /dev/xvda
+          Ebs:
+            VolumeSize: !Ref RootVolumeGiB
+            VolumeType: gp3
+            Encrypted: true
+            DeleteOnTermination: true
+      Tags:
+        - { Key: Name, Value: talkie-hub }
+      UserData:
+        Fn::Base64: !Sub |
+          #!/bin/bash
+          # First boot: Docker, Compose, the data volume, and server.env.
+          # The app itself arrives with the first deploy from GitHub Actions.
+          set -euxo pipefail
+
+          dnf install -y docker
+          mkdir -p /usr/local/lib/docker/cli-plugins
+          curl -fsSL --retry 5 -o /usr/local/lib/docker/cli-plugins/docker-compose \
+            "https://github.com/docker/compose/releases/download/${ComposeVersion}/docker-compose-linux-x86_64"
+          chmod +x /usr/local/lib/docker/cli-plugins/docker-compose
+          systemctl enable --now docker
+
+          # Attach the data volume. When this instance replaces an older one,
+          # the volume frees up once CloudFormation terminates the old one.
+          vol="${DataVolume}"
+          token=$(curl -fsS -X PUT http://169.254.169.254/latest/api/token -H "X-aws-ec2-metadata-token-ttl-seconds: 300")
+          iid=$(curl -fsS -H "X-aws-ec2-metadata-token: $token" http://169.254.169.254/latest/meta-data/instance-id)
+          for _ in $(seq 1 180); do
+            aws ec2 attach-volume --region "${AWS::Region}" --volume-id "$vol" --instance-id "$iid" --device /dev/sdf && break
+            sleep 10
+          done
+          dev="/dev/disk/by-id/nvme-Amazon_Elastic_Block_Store_${!vol/-/}"
+          for _ in $(seq 1 60); do [ -e "$dev" ] && break; sleep 5; done
+          # Format only a brand-new volume.
+          blkid "$dev" || mkfs.xfs "$dev"
+          mkdir -p /data
+          echo "UUID=$(blkid -s UUID -o value "$dev") /data xfs defaults,nofail 0 2" >> /etc/fstab
+          mount -a
+
+          mkdir -p /opt/talkie
+          cat > /opt/talkie/server.env <<'EOF'
+          AWS_REGION=${AWS::Region}
+          BACKUP_BUCKET=${BackupBucket}
+          PARAM_PREFIX=${ParameterPrefix}
+          GITHUB_REPO=${GitHubRepo}
+          IMAGE_REPO=ghcr.io/${GitHubRepo}-hub
+          DATA_DIR=/data
+          EOF
+
+  ElasticIp:
+    Type: AWS::EC2::EIP
+    Properties:
+      Domain: vpc
+      InstanceId: !Ref Instance
+      Tags:
+        - { Key: Name, Value: talkie-hub }
+
+  # ------------------------------------------------------------------ deploys
+  GitHubOidcProvider:
+    Type: AWS::IAM::OIDCProvider
+    Condition: CreateOidcProvider
+    Properties:
+      Url: https://token.actions.githubusercontent.com
+      ClientIdList: [sts.amazonaws.com]
+      ThumbprintList:
+        - 6938fd4d98bab03faadb97b34396831e3780aea1
+        - 1c58a3a8518e8759bf075b76b750d4f2df264fcd
+
+  DeployRole:
+    Type: AWS::IAM::Role
+    Properties:
+      Description: GitHub Actions deploys Talkie - only the production environment of the repo, only commands to this server.
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !If [CreateOidcProvider, !Ref GitHubOidcProvider, !Ref GitHubOidcProviderArn]
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: !Sub "repo:${GitHubRepo}:environment:production"
+      Policies:
+        - PolicyName: deploy-over-ssm
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: RunShellOnTheServer
+                Effect: Allow
+                Action: ssm:SendCommand
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:instance/${Instance}"
+                  - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}::document/AWS-RunShellScript"
+              - Sid: ReadCommandResults
+                Effect: Allow
+                Action: [ssm:GetCommandInvocation, ssm:ListCommandInvocations]
+                Resource: "*"
+
+Outputs:
+  PublicIp:
+    Description: Point the hub's DNS A record here.
+    Value: !Ref ElasticIp
+  InstanceId:
+    Description: GitHub repository variable EC2_INSTANCE_ID.
+    Value: !Ref Instance
+  DeployRoleArn:
+    Description: GitHub repository variable AWS_DEPLOY_ROLE_ARN.
+    Value: !GetAtt DeployRole.Arn
+  BackupBucketName:
+    Description: Nightly database dumps under postgres/.
+    Value: !Ref BackupBucket
+  Region:
+    Description: GitHub repository variable AWS_REGION.
+    Value: !Ref AWS::Region

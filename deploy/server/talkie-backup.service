@@ -1,0 +1,9 @@
+# Installed by deploy.sh. Dumps Talkie's database to S3.
+[Unit]
+Description=Back up Talkie's Postgres database to S3
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/talkie/backup.sh
