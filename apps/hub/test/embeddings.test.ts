@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { EmbeddingsUnavailable, createTeiEmbedder } from "../src/embeddings/client.js";
-import { SUPABASE_MAX_INPUT_CHARS, createSupabaseEmbedder } from "../src/embeddings/supabase.js";
+import { SUPABASE_MAX_INPUT_CHARS, SUPABASE_REQUEST_BUDGET, createSupabaseEmbedder, planBatches } from "../src/embeddings/supabase.js";
 import { createEmbedder } from "../src/embeddings/factory.js";
 import { loadConfig } from "../src/config.js";
 
@@ -55,6 +55,37 @@ describe("Supabase embedder", () => {
     const out = await supabase().embed(texts);
     expect(calls.map((c) => c.body.inputs.length)).toEqual([8, 8, 4]);
     expect(out.map((v) => v[0])).toEqual(texts.map((t) => Number(t) / 100));
+  });
+
+  it("sizes batches by how much text the model has to read", () => {
+    const long = "x".repeat(6_000);
+    const sizes = (texts: string[]) => planBatches(texts).map((b) => b.length);
+    expect(sizes(Array.from({ length: 6 }, () => long))).toEqual([2, 2, 2]);
+    expect(sizes(Array.from({ length: 20 }, () => "short"))).toEqual([8, 8, 4]);
+    expect(sizes(["a", long, "b", long, long])).toEqual([3, 2]);
+    expect(sizes(["x".repeat(SUPABASE_REQUEST_BUDGET * 3)])).toEqual([1]); // one text always goes alone
+    expect(planBatches(["a", long, "b"]).flat()).toEqual(["a", long, "b"]);
+  });
+
+  it("splits a batch Supabase stops as overloaded, and keeps the order", async () => {
+    // Pretend more than two inputs per call exceed the compute limit.
+    const calls = stubFetch((inputs) =>
+      inputs.length > 2 ? Response.json({ code: "WORKER_RESOURCE_LIMIT" }, { status: 546 }) : Response.json(inputs.map((t) => vec(384, Number(t) / 100))),
+    );
+    const texts = Array.from({ length: 7 }, (_, i) => String(i));
+    const out = await supabase().embed(texts);
+    expect(out.map((v) => v[0])).toEqual(texts.map((t) => Number(t) / 100));
+    expect(calls.map((c) => c.body.inputs.length)).toEqual([7, 4, 2, 2, 3, 2, 1]);
+  });
+
+  it("gives up when a single text is still too much, and never splits other errors", async () => {
+    const overloaded = stubFetch(() => Response.json({ code: "WORKER_RESOURCE_LIMIT" }, { status: 546 }));
+    await expect(supabase().embed(["a", "b"])).rejects.toThrow(/answered 546/);
+    expect(overloaded.map((c) => c.body.inputs.length)).toEqual([2, 1]);
+    vi.restoreAllMocks();
+    const denied = stubFetch(() => Response.json({ code: "INVALID_API_KEY" }, { status: 401 }));
+    await expect(supabase().embed(["a", "b", "c"])).rejects.toThrow(/answered 401/);
+    expect(denied).toHaveLength(1);
   });
 
   it("trims long inputs to what the function accepts", async () => {

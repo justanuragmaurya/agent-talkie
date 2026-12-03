@@ -13,7 +13,15 @@ export interface Embedder {
   embed(texts: string[], opts?: { query?: boolean }): Promise<number[][]>;
 }
 
-export class EmbeddingsUnavailable extends Error {}
+export class EmbeddingsUnavailable extends Error {
+  constructor(
+    message: string,
+    /** The service's HTTP status, when it answered with an error. */
+    readonly status?: number,
+  ) {
+    super(message);
+  }
+}
 
 /**
  * The shared request loop: split into batches, prefix queries, POST each
@@ -48,7 +56,7 @@ export async function embedInBatches(
     } catch (err) {
       throw new EmbeddingsUnavailable(`${opts.label} unreachable: ${(err as Error).message}`);
     }
-    if (!res.ok) throw new EmbeddingsUnavailable(`${opts.label} answered ${res.status}: ${(await res.text().catch(() => "")).slice(0, 500)}`);
+    if (!res.ok) throw new EmbeddingsUnavailable(`${opts.label} answered ${res.status}: ${(await res.text().catch(() => "")).slice(0, 500)}`, res.status);
     let vectors: unknown;
     try {
       vectors = await res.json();

@@ -76,10 +76,14 @@ The hub opens up to 10 pooled connections plus 1 listener. The session pooler ca
 From the repo root, with CLI version 3.2.0 pinned:
 
 ```bash
-npx supabase@3.2.0 login                                  # opens the browser
-npx supabase@3.2.0 link --project-ref <project-ref>       # the ref is in the project URL
-npx supabase@3.2.0 functions deploy embed --use-api       # bundles on Supabase's side, no Docker needed
+npx supabase@3.2.0 login                                               # opens the browser
+npx supabase@3.2.0 functions deploy embed --remote=<project-ref> --use-api
 ```
+
+- The project ref is the subdomain of your project URL.
+- `--remote=` needs the `=`.
+- `--use-api` bundles the function on Supabase's side, so Docker isn't needed.
+- Check the result with `npx supabase@3.2.0 functions list --remote=<project-ref>`: `embed` should be `ACTIVE` with `"verify_jwt": false`.
 
 The deploy reads `supabase/config.toml`, which sets `verify_jwt = false` for this function. That is deliberate:
 
@@ -102,7 +106,12 @@ curl -s https://<project-ref>.supabase.co/functions/v1/embed \
 # [[-0.04...   (one 384-number vector per input; 401 without the key)
 ```
 
-The first call after a while takes a few seconds while the model loads.
+A call takes about 0.2 s for a short text and 0.7 s for a full-length one.
+
+**Compute limit:**
+- Supabase stops an invocation that uses about 2 s of compute and answers **546** (`WORKER_RESOURCE_LIMIT`). That is about three full-length entries.
+- The hub sizes its requests to stay under the limit: at most 8 texts, and about two full-length entries' worth of text.
+- If Supabase still answers 546 or 503, the hub splits the request and retries. Measured on the free plan, 16 maximum-length entries took 8 requests and 11 s, with no errors.
 
 Supabase's current runtime logs *"Built-in ONNX inference is being considered for deprecation"* whenever `gte-small` runs. It still works. If Supabase removes it, switch `EMBEDDINGS_PROVIDER` to another provider; existing entries re-index on their own after a model change.
 
@@ -251,6 +260,7 @@ pg_dump 'postgresql://postgres.<ref>:<password>@aws-<n>-<region>.pooler.supabase
 | `password authentication failed`, or `Invalid URL` at start | Wrong password, or special characters not percent-encoded | Reset the password under Database → Settings and encode it (step 2). |
 | Startup warning `Memory search is keyword-only…` | A memory setting is missing | Set what the warning names. |
 | Log: `memory indexer failed … answered 401` | Wrong key, or a publishable key instead of a secret key | Use an `sb_secret_…` key in `SUPABASE_FUNCTION_KEY`. |
+| Log: `memory indexer failed … answered 546` | A single text still exceeded the function's compute limit (shouldn't happen: inputs are trimmed to what gte-small reads) | Report it with the entry. The indexer retries with backoff, and keyword search still finds the entry. |
 | Log: `memory indexer failed … answered 404` | Function not deployed, or wrong URL | Deploy it (step 3); check `SUPABASE_EMBEDDINGS_URL` ends in `/functions/v1/embed`. |
 | Searches return unrelated entries | The similarity floor is too low for gte-small | Raise `MEMORY_MIN_SIMILARITY` (see [Tuning search](#running-it)). |
 | `/healthz` answers 503, or the site hangs | The Supabase project is paused | Restore it from the Supabase dashboard, then check the uptime monitor. |
