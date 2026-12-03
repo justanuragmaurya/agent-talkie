@@ -42,3 +42,4 @@ apps/hub/src/generated/
 
 # Deployment secrets
 deploy/.env
+deploy/caddy/sites/

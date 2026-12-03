@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # One-time setup of an Ubuntu server for Talkie, which CI then deploys to over
-# SSH (docs/deploy.md). Run as root from this directory:
-#   sudo ./setup-ubuntu.sh <hub hostname> '<CI deploy public key>' [owner/repo]
-# Safe to re-run: it keeps an existing secrets.env.
+# SSH (docs/deploy.md). Copy the repo's deploy/ folder over, then run as root:
+#   sudo ./server/setup-ubuntu.sh <hub hostname> '<CI deploy public key>' [owner/repo]
+# Safe to re-run: it keeps an existing secrets.env and Caddy's site files.
 set -euo pipefail
 
 host=${1:?usage: setup-ubuntu.sh <hub hostname> <deploy public key> [owner/repo]}
@@ -18,14 +18,21 @@ apt-get update -q
 apt-get install -y -q docker.io docker-compose-v2 curl
 systemctl enable --now docker
 
-# 2. Where the stack lives.
+# 2. The server's shared Caddy: its own container in /opt/caddy, owning ports
+# 80 and 443 for every app on this server. Sites go in /opt/caddy/sites/.
+install -d -m 755 /opt/caddy /opt/caddy/sites
+install -m 644 "$here/../caddy/compose.yml" "$here/../caddy/Caddyfile" /opt/caddy/
+docker network inspect caddy >/dev/null 2>&1 || docker network create caddy >/dev/null
+docker compose -f /opt/caddy/compose.yml up --detach
+
+# 3. Where the Talkie stack lives.
 install -d -m 700 "$dir"
 cat >"$dir/server.env" <<EOF
 GITHUB_REPO=$repo
 EOF
 chmod 600 "$dir/server.env"
 
-# 3. The app's secrets. Generated ones are filled in; Google ones are yours.
+# 4. The app's secrets. Generated ones are filled in; Google ones are yours.
 if [[ ! -f $dir/secrets.env ]]; then
   umask 077
   cat >"$dir/secrets.env" <<EOF
@@ -42,7 +49,7 @@ EOF
   umask 022
 fi
 
-# 4. The deploy user: its key can only run ssh-deploy, as root.
+# 5. The deploy user: its key can only run ssh-deploy, as root.
 install -m 755 -o root -g root "$here/ssh-deploy" "$dir/ssh-deploy"
 id "$user" >/dev/null 2>&1 || useradd --system --create-home --shell /bin/sh "$user"
 home=$(getent passwd "$user" | cut -d: -f6)

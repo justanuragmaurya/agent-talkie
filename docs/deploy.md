@@ -1,25 +1,31 @@
 # Deploying Talkie
 
-Talkie runs on one EC2 server (Ubuntu) with Docker Compose. Every push to `main`, including a merged pull request, deploys automatically once CI passes:
+Talkie runs on one EC2 server (Ubuntu) with Docker Compose, behind the server's own Caddy container. Every push to `main`, including a merged pull request, deploys automatically once CI passes:
 
 ```
 push / merge to main
   └─ CI: lint, typecheck, test, build
        └─ build the hub image ─▶ Docker Hub  <user>/talkie-hub:<sha>   (private)
             └─ SSH to the server as talkie-deploy: "deploy <sha> <image>"
-                 └─ deploy.sh: log in, pull, log out, docker compose up
-                      caddy :80/:443 ─▶ hub ─▶ postgres, chroma, embeddings
+                 └─ deploy.sh: log in, pull, log out, docker compose up,
+                    write /opt/caddy/sites/talkie.caddy, reload Caddy
+
+caddy (its own container, /opt/caddy) :80/:443
+  └─ talkie.anuragmaurya.com ─▶ talkie-hub:3000 ─▶ postgres, chroma, embeddings
+     (any other app: one more file in /opt/caddy/sites/)
 ```
 
 - **Replacing the old version.** `docker compose up` swaps only the containers whose image changed, so a deploy mostly restarts the hub. Postgres and Chroma keep their data in Docker volumes.
-- **Caddy** runs as a container in the same stack. It is the reverse proxy and gets the HTTPS certificate for `HUB_HOST` itself.
+- **Caddy** is the server's reverse proxy, not part of Talkie's stack: one container that owns ports 80 and 443 for the whole instance (see [Caddy](#caddy)). It gets and renews HTTPS certificates itself.
 - **The deploy key** can only run `deploy/server/ssh-deploy`, which accepts `deploy <sha> <image>` and nothing else: no shell, no forwarding.
 - **The Docker Hub token** reaches the server only for the pull. The server logs out straight after, so the token isn't stored on it.
 
 | Piece | Where |
 |---|---|
 | The pipeline | `docker` and `deploy` jobs in `.github/workflows/ci.yml` |
-| What runs on the server | `deploy/docker-compose.yml`, `deploy/Caddyfile` |
+| Talkie's stack | `deploy/docker-compose.yml` |
+| Talkie's site on Caddy | `deploy/talkie.caddy` |
+| The server's Caddy | `deploy/caddy/` (installed to `/opt/caddy`) |
 | Server setup, deploy, backup, restore | `deploy/server/` |
 
 ---
@@ -44,11 +50,15 @@ Make a deploy key and run the setup script on the server:
 
 ```bash
 ssh-keygen -t ed25519 -N '' -C talkie-ci-deploy -f talkie-deploy
-scp -r deploy/server ubuntu@<ip>:talkie-setup
-ssh ubuntu@<ip> "cd talkie-setup && sudo ./setup-ubuntu.sh <HUB_HOST> '$(cat talkie-deploy.pub)'"
+scp -r deploy ubuntu@<ip>:talkie-setup
+ssh ubuntu@<ip> "sudo ./talkie-setup/server/setup-ubuntu.sh <HUB_HOST> '$(cat talkie-deploy.pub)'"
 ```
 
-It installs Docker and Compose, creates the `talkie-deploy` user and writes `/opt/talkie/secrets.env` with a generated database password and session secret.
+It does the following:
+- installs Docker and Compose
+- starts the server's Caddy in `/opt/caddy`
+- creates the `talkie-deploy` user
+- writes `/opt/talkie/secrets.env` with a generated database password and session secret
 
 Then fill in the four empty lines:
 
@@ -103,8 +113,40 @@ For a shell, run `ssh ubuntu@<ip>`.
 ```bash
 cd /opt/talkie
 sudo docker compose ps
-sudo docker compose logs -f hub        # or caddy, postgres, chroma, embeddings
+sudo docker compose logs -f hub        # or postgres, chroma, embeddings; Caddy: sudo docker logs -f caddy
 ```
+
+### Caddy
+
+Caddy runs as its own container, named `caddy`, from `/opt/caddy`. It isn't part of any app's stack, so deploys of one app never restart it.
+
+| File | What it is | nginx equivalent |
+|---|---|---|
+| `/opt/caddy/Caddyfile` | Main config. It only imports `sites/*.caddy`. | `/etc/nginx/nginx.conf` |
+| `/opt/caddy/sites/talkie.caddy` | Talkie's site, written by every deploy from `deploy/talkie.caddy` | `/etc/nginx/sites-enabled/talkie` |
+| `/opt/caddy/compose.yml` | How the container runs (ports, volumes, network) | the systemd unit |
+| Docker volume `caddy_data` | Certificates and the ACME account. Caddy renews them itself. | `/etc/letsencrypt` |
+
+Inside the container, the config is at `/etc/caddy/Caddyfile` and `/etc/caddy/sites/`.
+
+```bash
+sudo docker exec caddy caddy reload --config /etc/caddy/Caddyfile    # after editing a site file
+sudo docker logs -f caddy
+sudo docker compose -f /opt/caddy/compose.yml up -d                  # after changing compose.yml
+```
+
+**Adding another app:**
+1. Put its containers on the `caddy` Docker network (`networks: caddy: external: true`). An app running directly on the host is reached as `host.docker.internal:<port>`.
+2. Drop a site file in `/opt/caddy/sites/`, for example:
+
+   ```
+   other.anuragmaurya.com {
+   	reverse_proxy other-app:8080
+   }
+   ```
+3. Reload Caddy.
+
+Don't edit `talkie.caddy` by hand: the next deploy overwrites it. Change `deploy/talkie.caddy` in the repo instead.
 
 **Change a secret:** edit `/opt/talkie/secrets.env`, then **Run workflow** (or re-run the latest deploy job).
 
@@ -133,5 +175,7 @@ sudo docker compose -f /opt/talkie/docker-compose.yml exec -T postgres pg_dump -
 | Deploy: `secrets.env has no value for X` | A line in `/opt/talkie/secrets.env` is empty | Fill it in and redeploy. |
 | Deploy: `pull access denied` | Docker Hub repository name or token wrong | The image is `<DOCKERHUB_USERNAME>/talkie-hub`, which must exist and be readable with the token. |
 | Cloudflare 521 or 522 | Containers down, or 80/443 closed in the security group | `sudo docker compose ps` on the server. Check the security group. |
-| Cloudflare 525 or 526, or a redirect loop | SSL mode isn't Full (strict), or Caddy has no certificate yet | Set Full (strict), then `sudo docker compose logs caddy`. |
+| Cloudflare 525 or 526, or a redirect loop | SSL mode isn't Full (strict), or Caddy has no certificate yet | Set Full (strict), then `sudo docker logs caddy`. |
+| Cloudflare 502, or Caddy logs `dial tcp: lookup talkie-hub` | The hub isn't on the `caddy` network or isn't running | `sudo docker compose ps` in `/opt/talkie`; redeploy. |
+| Deploy: `Error: ... caddy reload` | A site file in `/opt/caddy/sites/` doesn't parse. Caddy keeps the old config. | `sudo docker exec caddy caddy validate --config /etc/caddy/Caddyfile` shows the error. |
 | Sign-in fails with `redirect_uri_mismatch` | The Google client lacks the production redirect URI | Add `https://<HUB_HOST>/auth/google/callback`. |

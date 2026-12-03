@@ -2,8 +2,9 @@
 # Deploy one commit of Talkie on the server (docs/deploy.md). CI runs it as
 # root through ssh-deploy, after pushing the image for that commit:
 #   REGISTRY_USER=… REGISTRY_TOKEN=… deploy.sh <full commit sha> <image repo>
-# It pulls <image repo>:<sha> and replaces the running containers. Re-running
-# it with the same sha is safe; with an older sha it rolls back.
+# It pulls <image repo>:<sha>, replaces the running containers, and points the
+# server's shared Caddy (/opt/caddy, from setup-ubuntu.sh) at the hub.
+# Re-running it with the same sha is safe; with an older sha it rolls back.
 set -euo pipefail
 # SSH forced commands and systemd services may run without HOME; docker needs it.
 export HOME=${HOME:-/root}
@@ -26,15 +27,11 @@ first=${image%%/*}
 registry=()
 if [[ $image == */* && ( $first == *.* || $first == *:* ) ]]; then registry=("$first"); fi
 tmp=$(mktemp -d)
-cleanup() {
-  docker logout "${registry[@]}" >/dev/null 2>&1 || true
-  rm -rf "$tmp"
-}
-trap cleanup EXIT
+trap 'docker logout "${registry[@]}" >/dev/null 2>&1 || true; rm -rf "$tmp"' EXIT
 
 # 1. The deploy files exactly as they are at this commit.
 raw="https://raw.githubusercontent.com/$GITHUB_REPO/$sha/deploy"
-for f in docker-compose.yml Caddyfile server/backup.sh server/restore.sh server/talkie-backup.service server/talkie-backup.timer; do
+for f in docker-compose.yml talkie.caddy server/backup.sh server/restore.sh server/talkie-backup.service server/talkie-backup.timer; do
   curl -fsSL --retry 3 "$raw/$f" -o "$tmp/${f##*/}"
 done
 
@@ -50,7 +47,7 @@ for key in HUB_HOST POSTGRES_PASSWORD GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET ALLO
 done
 
 install -m 600 "$tmp/.env" .env
-install -m 644 "$tmp/docker-compose.yml" "$tmp/Caddyfile" .
+install -m 644 "$tmp/docker-compose.yml" .
 install -m 755 "$tmp/backup.sh" "$tmp/restore.sh" .
 # Nightly backups only once a bucket is configured in server.env.
 if [[ -n ${BACKUP_BUCKET:-} ]]; then
@@ -63,8 +60,18 @@ fi
 # replace whatever is running with this version.
 printf '%s' "$REGISTRY_TOKEN" | docker login "${registry[@]}" --username "$REGISTRY_USER" --password-stdin >/dev/null
 docker compose pull --quiet
-cleanup
+docker logout "${registry[@]}" >/dev/null
+docker network inspect caddy >/dev/null 2>&1 || docker network create caddy >/dev/null
 docker compose up --detach --no-build --remove-orphans --wait --wait-timeout 300
+
+# 4. Talkie's site on the shared Caddy. A reload that fails keeps the old
+# config running and fails the deploy.
+hub_host=$(grep '^HUB_HOST=' .env | tail -n 1 | cut -d= -f2-)
+[[ $hub_host =~ ^[A-Za-z0-9.-]+$ ]] || { echo "HUB_HOST is not a hostname: $hub_host" >&2; exit 1; }
+caddy_dir=${CADDY_DIR:-/opt/caddy}
+sed "s/__HUB_HOST__/$hub_host/" "$tmp/talkie.caddy" >"$tmp/site.caddy"
+install -m 644 "$tmp/site.caddy" "$caddy_dir/sites/talkie.caddy"
+docker exec caddy caddy reload --config /etc/caddy/Caddyfile
 
 # Keep a week of old images so a rollback is quick.
 docker image prune --all --force --filter "until=168h" >/dev/null

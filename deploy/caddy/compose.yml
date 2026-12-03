@@ -1,0 +1,36 @@
+# The server's shared reverse proxy (docs/deploy.md). One Caddy container for
+# the whole instance, independent of any app: it owns ports 80 and 443 and
+# serves every site file in /opt/caddy/sites/. setup-ubuntu.sh installs it to
+# /opt/caddy and starts it:
+#   docker compose -f /opt/caddy/compose.yml up -d
+# Apps join the external "caddy" network so Caddy can reach their containers
+# by alias; host.docker.internal reaches apps running directly on the host.
+name: caddy
+
+services:
+  caddy:
+    image: caddy:2.10.2
+    container_name: caddy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./sites:/etc/caddy/sites:ro
+      - data:/data
+      - config:/config
+    networks:
+      - caddy
+
+networks:
+  caddy:
+    name: caddy
+    external: true
+
+volumes:
+  data:
+  config:

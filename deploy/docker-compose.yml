@@ -1,28 +1,14 @@
-# Production stack (plan section 13).
-#   cp deploy/.env.example deploy/.env    # then fill it in
+# Production stack (plan section 13). HTTPS comes from the server's shared
+# Caddy (deploy/caddy), which reaches the hub on the external "caddy" network.
+#   docker network create caddy                          # once
+#   docker compose -f deploy/caddy/compose.yml up -d     # once, with talkie.caddy in deploy/caddy/sites/
+#   cp deploy/.env.example deploy/.env                   # then fill it in
 #   docker compose -f deploy/docker-compose.yml up -d --build
 # On the server, CI deploys a prebuilt image from Docker Hub instead
 # (docs/deploy.md): deploy/server/deploy.sh sets HUB_IMAGE_REPO and HUB_VERSION.
 name: agent-hub
 
 services:
-  caddy:
-    image: caddy:2.10.2
-    restart: unless-stopped
-    ports:
-      - "80:80"
-      - "443:443"
-      - "443:443/udp"
-    environment:
-      HUB_HOST: ${HUB_HOST:?set HUB_HOST in deploy/.env}
-    volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
-      - caddy_data:/data
-      - caddy_config:/config
-    depends_on:
-      hub:
-        condition: service_healthy
-
   hub:
     build:
       context: ..
@@ -39,6 +25,11 @@ services:
       EMBEDDINGS_URL: http://embeddings:80
     expose:
       - "3000"
+    networks:
+      default:
+      # The server's shared Caddy (deploy/caddy) proxies to talkie-hub:3000.
+      caddy:
+        aliases: [talkie-hub]
     depends_on:
       postgres:
         condition: service_healthy
@@ -80,5 +71,8 @@ volumes:
   pgdata:
   chroma:
   tei-models:
-  caddy_data:
-  caddy_config:
+
+networks:
+  caddy:
+    name: caddy
+    external: true

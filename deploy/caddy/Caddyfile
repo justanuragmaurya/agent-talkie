@@ -1,0 +1,4 @@
+# The server's shared Caddy (deploy/caddy/compose.yml). Each app adds one file
+# to /opt/caddy/sites/ and reloads:
+#   docker exec caddy caddy reload --config /etc/caddy/Caddyfile
+import /etc/caddy/sites/*.caddy

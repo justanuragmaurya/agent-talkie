@@ -1,0 +1,11 @@
+# Talkie's site on the server's shared Caddy (deploy/caddy). deploy.sh copies
+# it to /opt/caddy/sites/talkie.caddy with __HUB_HOST__ replaced, then reloads
+# Caddy. talkie-hub is the hub's alias on the "caddy" network.
+__HUB_HOST__ {
+	encode zstd gzip
+
+	reverse_proxy talkie-hub:3000 {
+		# Stream SSE (/api/projects/:id/events) without buffering.
+		flush_interval -1
+	}
+}

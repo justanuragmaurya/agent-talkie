@@ -1,8 +1,0 @@
-{$HUB_HOST} {
-	encode zstd gzip
-
-	reverse_proxy hub:3000 {
-		# Stream SSE (/api/projects/:id/events) without buffering.
-		flush_interval -1
-	}
-}
