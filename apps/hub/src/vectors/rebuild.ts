@@ -1,7 +1,8 @@
 /**
  * Rebuild the vector index from Postgres (plan 10.3). Use after losing
  * Chroma's volume, after changing the embedding model, or whenever the index
- * is suspected to be out of step. Chroma needs no backups because of this.
+ * is suspected to be out of step. The index (Chroma or pgvector) needs no
+ * backups because of this.
  *
  *   pnpm --filter hub vectors:rebuild                    # every project
  *   pnpm --filter hub vectors:rebuild -- --project <slug or id>
@@ -11,7 +12,8 @@ import { loadConfig } from "../config.js";
 import { createDb, type Db } from "../db/client.js";
 import { createTeiEmbedder } from "../embeddings/client.js";
 import { createLogger } from "../logger.js";
-import { type VectorIndex, createChromaIndex } from "./chroma.js";
+import { createVectorIndex } from "./factory.js";
+import type { VectorIndex } from "./vectorIndex.js";
 import { MemoryIndexer } from "./indexer.js";
 
 export async function rebuildIndex(db: Db, index: VectorIndex, projectId: string | null): Promise<{ dropped: number; reset: number }> {
@@ -39,7 +41,7 @@ async function main(): Promise<void> {
   if (!config.CHROMA_URL || !config.EMBEDDINGS_URL) throw new Error("CHROMA_URL and EMBEDDINGS_URL must be set.");
   const logger = createLogger(config.LOG_LEVEL);
   const db = createDb(config.DATABASE_URL);
-  const index = createChromaIndex(config.CHROMA_URL);
+  const index = createVectorIndex(config, db)!;
   try {
     let projectId: string | null = null;
     if (projectArg) {
@@ -48,7 +50,7 @@ async function main(): Promise<void> {
       projectId = p.id;
     }
     const r = await rebuildIndex(db, index, projectId);
-    console.log(`Dropped ${r.dropped} collection(s); ${r.reset} entries marked for re-indexing.`);
+    console.log(`Dropped the vectors of ${r.dropped} project(s); ${r.reset} entries marked for re-indexing.`);
     if (wait) {
       const embedder = createTeiEmbedder({
         url: config.EMBEDDINGS_URL,

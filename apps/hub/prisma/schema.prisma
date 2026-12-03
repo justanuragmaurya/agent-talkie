@@ -7,6 +7,10 @@
 //     which keeps `prisma migrate diff` empty; the migration declares them
 //     GENERATED ALWAYS AS (...) STORED.
 //   - the read_cursors one-reader check constraint (Prisma ignores checks)
+//   - the pgvector extension and the HNSW index on memory_vectors. Prisma
+//     cannot declare HNSW indexes, so `prisma migrate dev` proposes
+//     `DROP INDEX "memory_vectors_embedding_idx"`: delete that line from any
+//     generated migration.
 // GIN and partial indexes are declared here (partialIndexes preview).
 // Review every generated migration before applying it all the same.
 
@@ -131,6 +135,7 @@ model Project {
   messages      Message[]
   readCursors   ReadCursor[]
   memoryEntries MemoryEntry[]
+  memoryVectors MemoryVector[]
   auditLogs     AuditLog[]
 
   @@map("projects")
@@ -314,12 +319,30 @@ model MemoryEntry {
   authorToken   AgentToken?   @relation(fields: [authorTokenId], references: [id])
 
   revisions MemoryRevision[]
+  vector    MemoryVector?
 
   @@index([projectId, status], map: "memory_project_idx")
   @@index([tags], map: "memory_tags_idx", type: Gin)
   @@index([search], map: "memory_search_idx", type: Gin)
   @@index([updatedAt], map: "memory_pending_idx", where: raw("(indexed_at IS NULL)"))
   @@map("memory_entries")
+}
+
+// The vector index when VECTOR_STORE=pgvector (plan 10.2): one row per
+// indexed active entry. Disposable like Chroma; vectors/rebuild.ts recreates
+// it. Read and written with raw SQL only (vectors/pgvector.ts). The HNSW
+// index (vector_cosine_ops) is hand-written in the migration.
+model MemoryVector {
+  entryId   String                     @id @map("entry_id") @db.Uuid
+  projectId String                     @map("project_id") @db.Uuid
+  kind      MemoryKind
+  embedding Unsupported("vector(384)")
+
+  entry   MemoryEntry @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  project Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId], map: "memory_vectors_project_idx")
+  @@map("memory_vectors")
 }
 
 // Previous versions of an edited entry

@@ -17,34 +17,35 @@ const SYNONYMS: Record<string, string> = {
   mock: "mock", mocks: "mock", moto: "mock", fake: "mock", stub: "mock",
 };
 
-// Wide enough that unrelated words rarely collide in the hash.
+// Wide enough that unrelated words rarely collide in the hash. pgvector tests
+// pass 384, the width of the memory_vectors column.
 export const DIM = 512;
 
-function hash(s: string): number {
+function hash(s: string, dim: number): number {
   let h = 2166136261;
   for (const c of s) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
-  return Math.abs(h) % DIM;
+  return Math.abs(h) % dim;
 }
 
-export function fakeVector(text: string): number[] {
-  const v = new Array<number>(DIM).fill(0);
+export function fakeVector(text: string, dim = DIM): number[] {
+  const v = new Array<number>(dim).fill(0);
   for (const raw of text.toLowerCase().split(/[^a-z0-9-]+/)) {
     if (raw.length < 2) continue;
     const concept = SYNONYMS[raw] ?? raw;
-    v[hash(concept)]! += SYNONYMS[raw] ? 3 : 1; // shared concepts weigh more than incidental words
+    v[hash(concept, dim)]! += SYNONYMS[raw] ? 3 : 1; // shared concepts weigh more than incidental words
   }
   const norm = Math.hypot(...v) || 1;
   return v.map((x) => x / norm);
 }
 
-export function createFakeEmbedder(): Embedder & { calls: number } {
+export function createFakeEmbedder(dim = DIM): Embedder & { calls: number } {
   const e = {
-    model: "fake-concepts-512",
-    dim: DIM,
+    model: `fake-concepts-${dim}`,
+    dim,
     calls: 0,
     async embed(texts: string[]) {
       e.calls++;
-      return texts.map(fakeVector);
+      return texts.map((t) => fakeVector(t, dim));
     },
   };
   return e;

@@ -3,8 +3,10 @@
 name: agent-hub-dev
 
 services:
+  # Postgres 18 with pgvector (the memory_vectors migration needs it).
+  # Must match POSTGRES_IMAGE in apps/hub/test/global-setup.ts.
   postgres:
-    image: postgres:18.1
+    image: pgvector/pgvector:0.8.7-pg18-trixie@sha256:ab49524d18df7200b74ac9a475e1db6297fc1eb57da4c214c63d10ecc4b754fa
     environment:
       POSTGRES_USER: hub
       POSTGRES_PASSWORD: hub

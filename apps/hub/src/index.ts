@@ -4,7 +4,7 @@ import { ConfigError, loadConfig } from "./config.js";
 import { createDb } from "./db/client.js";
 import { createTeiEmbedder } from "./embeddings/client.js";
 import { EventHub } from "./events/listener.js";
-import { createChromaIndex } from "./vectors/chroma.js";
+import { createVectorIndex } from "./vectors/factory.js";
 import { MemoryIndexer } from "./vectors/indexer.js";
 import { createLogger } from "./logger.js";
 
@@ -32,8 +32,9 @@ async function main(): Promise<void> {
   const events = new EventHub(config.DATABASE_URL, logger);
   await events.start();
   // Memory search backends (plan 10). Optional: without them search is keyword-only.
+  const index = createVectorIndex(config, db);
   const memory =
-    config.CHROMA_URL && config.EMBEDDINGS_URL
+    index && config.EMBEDDINGS_URL
       ? {
           embedder: createTeiEmbedder({
             url: config.EMBEDDINGS_URL,
@@ -41,7 +42,7 @@ async function main(): Promise<void> {
             dim: config.EMBEDDINGS_DIM,
             queryPrefix: config.EMBEDDINGS_QUERY_PREFIX,
           }),
-          index: createChromaIndex(config.CHROMA_URL),
+          index,
           minSimilarity: config.MEMORY_MIN_SIMILARITY,
         }
       : {};

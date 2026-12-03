@@ -5,7 +5,7 @@ import { HubError, badRequest, notFound } from "../errors.js";
 import { notify } from "../events/notify.js";
 import { Prisma } from "../generated/prisma/client.js";
 import { assertNoSecrets, cleanList } from "../safety/guard.js";
-import type { VectorIndex } from "../vectors/chroma.js";
+import type { VectorIndex } from "../vectors/vectorIndex.js";
 import { type BoardActor, assertProjectWritable } from "./board.js";
 
 /** Optional search backends; without them search is keyword-only (plan 10.4). */
@@ -380,9 +380,9 @@ export function reciprocalRankFusion(lists: string[][], k = RRF_K): Map<string, 
 
 /**
  * Hybrid search (plan 10.4): keyword search in Postgres and vector search in
- * Chroma in parallel, merged with reciprocal rank fusion, then loaded from
+ * the vector index in parallel, merged with reciprocal rank fusion, then loaded from
  * Postgres filtered by project and status, which also drops anything stale
- * Chroma returns. Falls back to keywords only, and says so.
+ * the index returns. Falls back to keywords only, and says so.
  */
 export async function searchMemory(db: Db, projectId: string, input: SearchInput, backends: MemoryBackends): Promise<SearchResult> {
   const kindFilter = input.kinds?.length ? Prisma.sql`and kind::text = any(${input.kinds}::text[])` : Prisma.empty;
@@ -452,7 +452,7 @@ export interface MapPoint {
 
 /**
  * Data for the embedding map (plan 10.5): every active entry with its
- * vector from Chroma. Entries the indexer has not reached yet are listed as
+ * vector from the index. Entries the indexer has not reached yet are listed as
  * pending. Vectors are rounded to keep the payload small.
  */
 export async function memoryMap(db: Db, projectId: string, backends: MemoryBackends): Promise<{ points: MapPoint[]; pending: { id: string; title: string }[]; model: string | null }> {

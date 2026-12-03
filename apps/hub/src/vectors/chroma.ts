@@ -1,30 +1,10 @@
 import { ChromaClient, ChromaNotFoundError, type Collection } from "chromadb";
-
-export class VectorIndexUnavailable extends Error {}
-
-export interface VectorRecord {
-  id: string;
-  embedding: number[];
-  kind: string;
-}
+import { type VectorIndex, VectorIndexUnavailable, assertProjectId } from "./vectorIndex.js";
 
 /**
- * The vector index for memory (plan 10.2). Chroma holds one collection per
- * project and is disposable: Postgres is the source of truth and
- * vectors/rebuild.ts can recreate everything.
+ * Chroma holds one collection per project (plan 10.2). See vectorIndex.ts for
+ * the contract every vector store implements.
  */
-export interface VectorIndex {
-  upsert(projectId: string, records: VectorRecord[]): Promise<void>;
-  delete(projectId: string, ids: string[]): Promise<void>;
-  /** Nearest entries by cosine distance (0 = identical). */
-  query(projectId: string, embedding: number[], opts: { n: number; kinds?: string[] }): Promise<{ id: string; distance: number }[]>;
-  /** Every vector in the project, for the embedding map. */
-  getAll(projectId: string): Promise<VectorRecord[]>;
-  dropProject(projectId: string): Promise<void>;
-  /** Drop every memory collection; returns how many were dropped. */
-  dropAll(): Promise<number>;
-}
-
 const PREFIX = "mem_";
 
 function isNotFound(err: unknown): boolean {
@@ -37,8 +17,7 @@ function isNotFound(err: unknown): boolean {
  * project isolation for vectors holds (plan 10.2).
  */
 export function collectionName(projectId: string): string {
-  if (!/^[0-9a-f-]{36}$/.test(projectId)) throw new Error(`Invalid project id for a collection: ${projectId}`);
-  return `${PREFIX}${projectId}`;
+  return `${PREFIX}${assertProjectId(projectId)}`;
 }
 
 export function createChromaIndex(url: string): VectorIndex {

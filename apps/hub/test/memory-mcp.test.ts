@@ -1,7 +1,8 @@
 import type { Client } from "@modelcontextprotocol/client";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { createLogger } from "../src/logger.js";
-import { type VectorIndex, createChromaIndex } from "../src/vectors/chroma.js";
+import { createChromaIndex } from "../src/vectors/chroma.js";
+import type { VectorIndex } from "../src/vectors/vectorIndex.js";
 import { MemoryIndexer } from "../src/vectors/indexer.js";
 import { createTestApp } from "./helpers/app.js";
 import { createTestDb, type TestDb } from "./helpers/db.js";

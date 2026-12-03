@@ -1,7 +1,7 @@
 import type { Db } from "../db/client.js";
 import { type Embedder, entryText } from "../embeddings/client.js";
 import type { Logger } from "../logger.js";
-import type { VectorIndex } from "./chroma.js";
+import type { VectorIndex } from "./vectorIndex.js";
 
 interface PendingRow {
   id: string;
@@ -13,11 +13,11 @@ interface PendingRow {
 }
 
 /**
- * Keeps Chroma in line with Postgres (plan 10.3). Rows with indexed_at null
+ * Keeps the vector index in line with Postgres (plan 10.3). Rows with indexed_at null
  * are picked up in batches with FOR UPDATE SKIP LOCKED, so several hub
  * processes never work on the same row: active entries are embedded and
  * upserted, superseded and archived ones are deleted from the index, then
- * indexed_at is set. If Chroma or the embeddings sidecar is down the
+ * indexed_at is set. If the index or the embeddings service is down the
  * transaction rolls back, rows stay pending, and the next run retries.
  * Upserts and deletes are idempotent, so repeats are safe.
  */
@@ -93,7 +93,7 @@ export class MemoryIndexer {
       this.schedule(pollMs);
     } catch (err) {
       this.failures++;
-      // Back off while Chroma or the sidecar is down; rows stay pending.
+      // Back off while the index or the embeddings service is down; rows stay pending.
       const delay = Math.min(pollMs * 2 ** (this.failures - 1), 5 * 60_000);
       if (this.failures === 1 || this.failures % 10 === 0) {
         this.logger.warn({ err: (err as Error).message, retryInMs: delay }, "memory indexer failed; entries stay pending");
@@ -107,13 +107,17 @@ export class MemoryIndexer {
     const batchSize = this.opts.batchSize ?? 16;
     return this.db.$transaction(
       async (tx) => {
+        // NO KEY UPDATE, not UPDATE: still exclusive between indexers, but it
+        // does not block the foreign-key check (KEY SHARE) that pgvector's
+        // insert into memory_vectors makes on these rows from another
+        // connection, which would otherwise wait on this transaction forever.
         const rows = await tx.$queryRaw<PendingRow[]>`
           select id, project_id, status::text as status, kind::text as kind, title, body
           from memory_entries
           where indexed_at is null
           order by updated_at
           limit ${batchSize}
-          for update skip locked`;
+          for no key update skip locked`;
         if (rows.length === 0) return 0;
 
         const active = rows.filter((r) => r.status === "active");

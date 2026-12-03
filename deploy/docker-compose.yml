@@ -43,8 +43,10 @@ services:
       postgres:
         condition: service_healthy
 
+  # Postgres 18 with pgvector (the memory_vectors migration needs it). Same
+  # data directory layout as the official postgres:18 image it is built on.
   postgres:
-    image: postgres:18.1
+    image: pgvector/pgvector:0.8.7-pg18-trixie@sha256:ab49524d18df7200b74ac9a475e1db6297fc1eb57da4c214c63d10ecc4b754fa
     restart: unless-stopped
     environment:
       POSTGRES_USER: hub

@@ -6,7 +6,7 @@ import pg from "pg";
 import type { TestProject } from "vitest/node";
 
 /** Must match the image in deploy/docker-compose*.yml. */
-const POSTGRES_IMAGE = "postgres:18.1";
+const POSTGRES_IMAGE = "pgvector/pgvector:0.8.7-pg18-trixie@sha256:ab49524d18df7200b74ac9a475e1db6297fc1eb57da4c214c63d10ecc4b754fa";
 const CHROMA_IMAGE = "chromadb/chroma:1.5.9";
 export const TEMPLATE_DB = "hub_template";
 
