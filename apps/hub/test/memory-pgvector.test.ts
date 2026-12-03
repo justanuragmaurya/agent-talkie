@@ -3,6 +3,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { PGVECTOR_DIM, createPgvectorIndex, requeueMissingVectors } from "../src/vectors/pgvector.js";
 import { type VectorIndex, VectorIndexUnavailable } from "../src/vectors/vectorIndex.js";
 import { createDb } from "../src/db/client.js";
+import { loadConfig } from "../src/config.js";
+import { createVectorIndex } from "../src/vectors/factory.js";
 import { createTestDb, type TestDb } from "./helpers/db.js";
 import { memoryBehaviourSuite } from "./helpers/memorySuite.js";
 import { seedProject } from "./helpers/seed.js";
@@ -133,6 +135,15 @@ describe("pgvector index", () => {
       await t.db.$executeRawUnsafe(`alter database ${dbName} reset enable_seqscan`);
       await t.db.$executeRawUnsafe(`create index memory_vectors_project_idx on memory_vectors (project_id)`);
     }
+  });
+
+  it("is what createVectorIndex returns for VECTOR_STORE=pgvector, and nothing without a store", async () => {
+    const base = { HUB_BASE_URL: "https://hub.example.com", DATABASE_URL: t.url, GOOGLE_CLIENT_ID: "id", GOOGLE_CLIENT_SECRET: "s", ALLOWED_GOOGLE_DOMAINS: "example.com", SESSION_SECRET: "s".repeat(32) };
+    expect(createVectorIndex(loadConfig(base), t.db)).toBeNull();
+    const fromConfig = createVectorIndex(loadConfig({ ...base, VECTOR_STORE: "pgvector" }), t.db)!;
+    const [id] = await entries(b, 1);
+    await fromConfig.upsert(b, [{ id: id!, kind: "fact", embedding: unit(40) }]);
+    expect((await index.query(b, unit(40), { n: 1 })).map((x) => x.id)).toEqual([id]);
   });
 
   it("drops everything and reports how many projects had vectors", async () => {

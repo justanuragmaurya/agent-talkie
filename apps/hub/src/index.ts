@@ -1,10 +1,11 @@
 import { createApp } from "./app.js";
 import { createGoogleAuth } from "./auth/google.js";
-import { ConfigError, loadConfig } from "./config.js";
+import { ConfigError, loadConfig, memorySearchWarning } from "./config.js";
 import { createDb } from "./db/client.js";
-import { createTeiEmbedder } from "./embeddings/client.js";
+import { createEmbedder } from "./embeddings/factory.js";
 import { EventHub } from "./events/listener.js";
 import { createVectorIndex } from "./vectors/factory.js";
+import { requeueMissingVectors } from "./vectors/pgvector.js";
 import { MemoryIndexer, requeueOtherModels } from "./vectors/indexer.js";
 import { createLogger } from "./logger.js";
 
@@ -31,34 +32,29 @@ async function main(): Promise<void> {
   });
   const events = new EventHub(config.DATABASE_URL, logger);
   await events.start();
-  // Memory search backends (plan 10). Optional: without them search is keyword-only.
+  // Memory search backends (plan 10): a vector store (Chroma or pgvector) and
+  // an embeddings provider (TEI or Supabase). Without both, search is
+  // keyword-only.
   const index = createVectorIndex(config, db);
-  const memory =
-    index && config.EMBEDDINGS_URL
-      ? {
-          embedder: createTeiEmbedder({
-            url: config.EMBEDDINGS_URL,
-            model: config.EMBEDDINGS_MODEL,
-            dim: config.EMBEDDINGS_DIM,
-            queryPrefix: config.EMBEDDINGS_QUERY_PREFIX,
-          }),
-          index,
-          minSimilarity: config.MEMORY_MIN_SIMILARITY,
-        }
-      : {};
+  const embedder = createEmbedder(config);
+  const memory = index && embedder ? { embedder, index, minSimilarity: config.MEMORY_MIN_SIMILARITY } : {};
   let indexer: MemoryIndexer | null = null;
   if (memory.embedder && memory.index) {
+    // Settings only: SUPABASE_FUNCTION_KEY is never logged.
+    logger.info({ vectorStore: config.vectorStore, embeddings: config.embeddingsProvider, model: memory.embedder.model }, "memory search on");
     try {
+      // Entries indexed elsewhere (Chroma, before a switch) or by another model.
+      const missing = config.vectorStore === "pgvector" ? await requeueMissingVectors(db) : 0;
       const requeued = await requeueOtherModels(db, memory.embedder.model);
-      if (requeued) logger.info({ entries: requeued, model: memory.embedder.model }, "embedding model changed: re-indexing memory");
+      if (missing + requeued) logger.info({ missingVectors: missing, otherModel: requeued }, "re-indexing memory");
     } catch (err) {
-      logger.warn({ err: (err as Error).message }, "could not check memory for vectors from another embedding model; run vectors:rebuild if the model changed");
+      logger.warn({ err: (err as Error).message }, "could not check memory for entries to re-index; run vectors:rebuild if the store or model changed");
     }
     indexer = new MemoryIndexer(db, memory.embedder, memory.index, logger);
     events.onAny((e) => e.t === "memory.written" && indexer?.wake());
     indexer.start();
   } else {
-    logger.warn("CHROMA_URL or EMBEDDINGS_URL not set: memory search is keyword-only and the map is unavailable");
+    logger.warn(memorySearchWarning(config) ?? "memory search is off");
   }
   const app = createApp({ config, db, logger, google, events, memory });
 

@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { EmbeddingsUnavailable, createTeiEmbedder } from "../src/embeddings/client.js";
 import { SUPABASE_MAX_INPUT_CHARS, createSupabaseEmbedder } from "../src/embeddings/supabase.js";
+import { createEmbedder } from "../src/embeddings/factory.js";
+import { loadConfig } from "../src/config.js";
 
 // No network: fetch is stubbed. Nothing here calls Supabase or TEI.
 const URL_ = "https://abcd.supabase.co/functions/v1/embed";
@@ -123,5 +125,29 @@ describe("TEI embedder", () => {
     expect(calls.map((c) => c.body.inputs.length)).toEqual([32, 8, 1]);
     expect(calls[0]!.body).toMatchObject({ normalize: true, truncate: true });
     expect(calls[2]!.body.inputs).toEqual(["Represent: q"]);
+  });
+});
+
+describe("embedder from config", () => {
+  const base = { HUB_BASE_URL: "https://hub.example.com", DATABASE_URL: "postgres://x", GOOGLE_CLIENT_ID: "id", GOOGLE_CLIENT_SECRET: "s", ALLOWED_GOOGLE_DOMAINS: "example.com", SESSION_SECRET: "s".repeat(32) };
+
+  it("is null without a provider", () => {
+    expect(createEmbedder(loadConfig(base))).toBeNull();
+  });
+
+  it("builds the Supabase client from SUPABASE_URL and SUPABASE_SECRET_KEY", async () => {
+    const calls = stubFetch((inputs) => Response.json(inputs.map(() => vec(384))));
+    const e = createEmbedder(loadConfig({ ...base, VECTOR_STORE: "pgvector", EMBEDDINGS_PROVIDER: "supabase", SUPABASE_URL: "https://abcd.supabase.co", SUPABASE_SECRET_KEY: KEY }))!;
+    expect(e.model).toBe("Supabase/gte-small");
+    await e.embed(["q"], { query: true });
+    expect(calls[0]).toMatchObject({ url: URL_, headers: { apikey: KEY }, body: { inputs: ["q"] } });
+  });
+
+  it("builds the TEI client from EMBEDDINGS_URL", async () => {
+    const calls = stubFetch((inputs) => Response.json(inputs.map(() => vec(384))));
+    const e = createEmbedder(loadConfig({ ...base, EMBEDDINGS_URL: "http://tei:80" }))!;
+    expect(e.model).toBe("BAAI/bge-small-en-v1.5");
+    await e.embed(["q"], { query: true });
+    expect(calls[0]).toMatchObject({ url: "http://tei/embed", body: { inputs: ["Represent this sentence for searching relevant passages: q"] } });
   });
 });

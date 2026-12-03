@@ -10,7 +10,7 @@
  */
 import { loadConfig } from "../config.js";
 import { createDb, type Db } from "../db/client.js";
-import { createTeiEmbedder } from "../embeddings/client.js";
+import { createEmbedder } from "../embeddings/factory.js";
 import { createLogger } from "../logger.js";
 import { createVectorIndex } from "./factory.js";
 import type { VectorIndex } from "./vectorIndex.js";
@@ -38,7 +38,9 @@ async function main(): Promise<void> {
   const projectArg = args.includes("--project") ? args[args.indexOf("--project") + 1] : undefined;
   const wait = args.includes("--wait");
   const config = loadConfig();
-  if (!config.CHROMA_URL || !config.EMBEDDINGS_URL) throw new Error("CHROMA_URL and EMBEDDINGS_URL must be set.");
+  if (!config.vectorStore) throw new Error("No vector store configured: set CHROMA_URL, or VECTOR_STORE=pgvector.");
+  const embedder = createEmbedder(config);
+  if (wait && !embedder) throw new Error("--wait needs an embeddings provider: set EMBEDDINGS_URL, or EMBEDDINGS_PROVIDER=supabase.");
   const logger = createLogger(config.LOG_LEVEL);
   const db = createDb(config.DATABASE_URL);
   const index = createVectorIndex(config, db)!;
@@ -51,13 +53,7 @@ async function main(): Promise<void> {
     }
     const r = await rebuildIndex(db, index, projectId);
     console.log(`Dropped the vectors of ${r.dropped} project(s); ${r.reset} entries marked for re-indexing.`);
-    if (wait) {
-      const embedder = createTeiEmbedder({
-        url: config.EMBEDDINGS_URL,
-        model: config.EMBEDDINGS_MODEL,
-        dim: config.EMBEDDINGS_DIM,
-        queryPrefix: config.EMBEDDINGS_QUERY_PREFIX,
-      });
+    if (wait && embedder) {
       const n = await new MemoryIndexer(db, embedder, index, logger).drain();
       console.log(`Re-indexed ${n} entries.`);
     } else {
