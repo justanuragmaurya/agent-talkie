@@ -10,7 +10,7 @@
  */
 import { loadConfig } from "../config.js";
 import { createDb, type Db } from "../db/client.js";
-import { createEmbedder } from "../embeddings/factory.js";
+import { createEmbedder, indexerBatchSize } from "../embeddings/factory.js";
 import { createLogger } from "../logger.js";
 import { createVectorIndex } from "./factory.js";
 import type { VectorIndex } from "./vectorIndex.js";
@@ -54,7 +54,7 @@ async function main(): Promise<void> {
     const r = await rebuildIndex(db, index, projectId);
     console.log(`Dropped the vectors of ${r.dropped} project(s); ${r.reset} entries marked for re-indexing.`);
     if (wait && embedder) {
-      const n = await new MemoryIndexer(db, embedder, index, logger).drain();
+      const n = await new MemoryIndexer(db, embedder, index, logger, { batchSize: indexerBatchSize(config) }).drain();
       console.log(`Re-indexed ${n} entries.`);
     } else {
       console.log("The running hub's indexer will re-index them within seconds.");

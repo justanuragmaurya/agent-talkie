@@ -61,7 +61,7 @@ Hub tests start their own Postgres (with pgvector) and Chroma with Testcontainer
 
 The schema lives in `apps/hub/prisma/schema.prisma`, using **Prisma 7** (do not upgrade to 8 as part of other work; npm's `latest` tag points at an 8.0 release candidate).
 
-A few Postgres features are hand-written in the migration SQL: the `citext` and `vector` extensions, the generated `search` tsvector columns, the `read_cursors` one-reader check constraint, and the HNSW index on `memory_vectors`. Prisma can't describe HNSW indexes, so `prisma migrate dev` proposes dropping `memory_vectors_embedding_idx`; delete that line from the generated migration. The schema describes the generated columns with a matching `dbgenerated` default and declares the GIN and partial indexes, so `prisma migrate diff` against a migrated database is empty. For changes that need SQL Prisma can't express:
+A few Postgres features are hand-written in the migration SQL: the `citext` and `vector` extensions, the generated `search` tsvector columns, the `read_cursors` one-reader check constraint, the HNSW index on `memory_vectors`, and the grant revokes and row level security that keep Supabase's Data API out of the hub's tables (enable RLS on any new table). Prisma can't describe HNSW indexes, so `prisma migrate dev` proposes dropping `memory_vectors_embedding_idx`; delete that line from the generated migration. The schema describes the generated columns with a matching `dbgenerated` default and declares the GIN and partial indexes, so `prisma migrate diff` against a migrated database is empty. For changes that need SQL Prisma can't express:
 
 ```bash
 pnpm --filter hub exec prisma migrate dev --create-only --name <name>

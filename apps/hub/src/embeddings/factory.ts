@@ -23,3 +23,15 @@ export function createEmbedder(config: EmbedderConfig): Embedder | null {
       return null;
   }
 }
+
+/**
+ * Entries the indexer embeds per transaction. The transaction holds row locks
+ * while it waits for the embeddings and times out after 60 s. TEI answers 16
+ * entries in well under a second; the Supabase function needs about 0.7 s per
+ * full-length entry and must split work into small requests, so 16 of them
+ * take about 11 s and a cold start or a retry adds more. 8 keeps the
+ * worst case far inside the timeout.
+ */
+export function indexerBatchSize(config: Pick<Config, "embeddingsProvider">): number {
+  return config.embeddingsProvider === "supabase" ? 8 : 16;
+}

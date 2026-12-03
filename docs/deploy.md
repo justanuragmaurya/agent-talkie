@@ -121,6 +121,8 @@ sudo docker compose logs -f hub        # or caddy, postgres, chroma, embeddings
 
 **Roll back:** open the CI run of the commit you want in GitHub Actions and choose **Re-run jobs → deploy**. Each deploy runs exactly the image built for its commit. Images from the last week stay on the server, so a rollback doesn't need to pull. The one thing a rollback can't undo is a database migration: restore a backup taken before it instead.
 
+Postgres runs from the `pgvector/pgvector` image, which the `memory_vectors` migration needs. Rolling back to a commit from before that change also brings back the plain `postgres:18.1` image. The database still runs, because the old code never touches the `vector` extension. But dumps taken from it then can't be restored there, because they need pgvector. Roll forward instead.
+
 **Backups**
 
 The database is dumped to `s3://<BackupBucketName>/postgres/` nightly at 02:30 IST and kept 30 days. If the server was off at that time, the timer catches up when it comes back. Chroma isn't backed up: it's rebuilt from Postgres.

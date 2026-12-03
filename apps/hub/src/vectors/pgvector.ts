@@ -39,12 +39,14 @@ export function createPgvectorIndex(db: Db): VectorIndex {
         const ids = records.map((r) => r.id);
         const kinds = records.map((r) => r.kind);
         const vectors = records.map((r) => toVectorText(r.embedding));
-        // The WHERE on the conflict branch means a row that belongs to another
-        // project is never overwritten, whatever id the caller passes.
+        // Only entries that belong to this project get a row (the join), and a
+        // row that belongs to another project is never overwritten (the WHERE
+        // on the conflict branch), whatever ids the caller passes.
         await db.$executeRaw`
           insert into memory_vectors (entry_id, project_id, kind, embedding)
           select t.id, ${projectId}::uuid, t.kind::memory_kind, t.embedding::vector
           from unnest(${ids}::uuid[], ${kinds}::text[], ${vectors}::text[]) as t(id, kind, embedding)
+          join memory_entries m on m.id = t.id and m.project_id = ${projectId}::uuid
           on conflict (entry_id) do update
             set kind = excluded.kind, embedding = excluded.embedding
             where memory_vectors.project_id = excluded.project_id`;
@@ -66,15 +68,15 @@ export function createPgvectorIndex(db: Db): VectorIndex {
         // and filters after; without an iterative scan a small project could
         // get nothing back when bigger projects crowd the candidate list.
         // strict_order keeps results sorted by distance (pgvector 0.8+).
-        const [, rows] = await db.$transaction([
-          db.$executeRaw`select set_config('hnsw.iterative_scan', 'strict_order', true)`,
-          db.$queryRaw<{ id: string; distance: number }[]>`
+        const rows = await db.$transaction(async (tx) => {
+          await tx.$executeRaw`select set_config('hnsw.iterative_scan', 'strict_order', true)`;
+          return tx.$queryRaw<{ id: string; distance: number }[]>`
             select entry_id::text as id, (embedding <=> ${q}::vector)::float8 as distance
             from memory_vectors
             where project_id = ${projectId}::uuid ${kindFilter}
             order by embedding <=> ${q}::vector
-            limit ${n}`,
-        ]);
+            limit ${n}`;
+        });
         return rows.map((r) => ({ id: r.id, distance: Number(r.distance) }));
       }),
 

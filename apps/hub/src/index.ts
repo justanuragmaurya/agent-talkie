@@ -2,7 +2,7 @@ import { createApp } from "./app.js";
 import { createGoogleAuth } from "./auth/google.js";
 import { ConfigError, loadConfig, memorySearchWarning } from "./config.js";
 import { createDb } from "./db/client.js";
-import { createEmbedder } from "./embeddings/factory.js";
+import { createEmbedder, indexerBatchSize } from "./embeddings/factory.js";
 import { EventHub } from "./events/listener.js";
 import { createVectorIndex } from "./vectors/factory.js";
 import { requeueMissingVectors } from "./vectors/pgvector.js";
@@ -50,7 +50,7 @@ async function main(): Promise<void> {
     } catch (err) {
       logger.warn({ err: (err as Error).message }, "could not check memory for entries to re-index; run vectors:rebuild if the store or model changed");
     }
-    indexer = new MemoryIndexer(db, memory.embedder, memory.index, logger);
+    indexer = new MemoryIndexer(db, memory.embedder, memory.index, logger, { batchSize: indexerBatchSize(config) });
     events.onAny((e) => e.t === "memory.written" && indexer?.wake());
     indexer.start();
   } else {

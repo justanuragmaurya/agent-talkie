@@ -38,7 +38,10 @@ About 30 minutes, in the Supabase and Render dashboards and Google Cloud. You al
    - **Region:** the one nearest your Render region. Render has no India region, so for a team in India choose **Singapore** on both.
    - **Database password:** generate one and keep it in your password manager. It goes into `DATABASE_URL` below.
 2. Turn on pgvector: **Database → Extensions**, search `vector`, enable it, and leave the schema as **extensions**. The hub's first migration does the same thing if you skip this.
-3. Check the pgvector version in **SQL Editor**:
+3. Turn off the Data API. Talkie doesn't use it, and it would serve the database over HTTP to anyone holding the project's publishable key.
+   - Go to **Project Settings → Data API** and switch it off. If your dashboard has no switch, remove `public` from **Exposed schemas**.
+   - A hub migration also revokes the `anon` and `authenticated` roles' access to every hub table and turns on row level security. That keeps the tables closed even if the Data API is left on, but there's no reason to leave it on.
+4. Check the pgvector version in **SQL Editor**:
 
    ```sql
    select extversion from pg_extension where extname = 'vector';

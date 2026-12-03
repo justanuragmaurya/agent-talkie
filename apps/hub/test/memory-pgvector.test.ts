@@ -90,10 +90,17 @@ describe("pgvector index", () => {
     expect(row.embedding[10]).toBeCloseTo(1, 6);
     expect((await index.getAll(a)).map((x) => x.id)).not.toContain(theirs);
 
+    // Nor does it create a row for B's entry under A, even before B indexed it.
+    const [unindexed] = await entries(b, 1);
+    await index.upsert(a, [{ id: unindexed!, kind: "fact", embedding: unit(12) }]);
+    expect((await index.getAll(a)).map((x) => x.id)).not.toContain(unindexed);
+    await index.upsert(b, [{ id: unindexed!, kind: "fact", embedding: unit(12) }]);
+    expect((await index.getAll(b)).map((x) => x.id)).toContain(unindexed);
+
     // Deletes and drops are scoped too.
     await index.delete(a, [theirs!]);
     await index.dropProject(a);
-    expect((await index.getAll(b)).map((x) => x.id)).toEqual([theirs]);
+    expect((await index.getAll(b)).map((x) => x.id)).toContain(theirs);
     expect(await index.getAll(a)).toEqual([]);
   });
 

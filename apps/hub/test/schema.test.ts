@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "./helpers/db.js";
 
@@ -83,5 +86,41 @@ describe("database schema", () => {
       lastMessageId: 0n,
     });
     await expect(tdb.db.readCursor.create({ data: { projectId, readerUserId: userId } })).rejects.toThrow();
+  });
+
+  it("turns on row level security for every table", async () => {
+    const open = await tdb.db.$queryRaw<{ relname: string }[]>`
+      select relname from pg_class where relnamespace = 'public'::regnamespace and relkind = 'r' and not relrowsecurity`;
+    expect(open).toEqual([]);
+  });
+
+  it("takes Supabase's anon and authenticated roles off every table (lock_down_data_api)", async () => {
+    const migration = readFileSync(path.resolve(import.meta.dirname, "../prisma/migrations/20261203140000_lock_down_data_api/migration.sql"), "utf8");
+    const c = new pg.Client({ connectionString: tdb.url });
+    await c.connect();
+    try {
+      // The roles as Supabase has them, with the grants it gives them by default.
+      for (const role of ["anon", "authenticated"]) {
+        await c.query(`do $$ begin if not exists (select 1 from pg_roles where rolname = '${role}') then create role ${role} nologin; end if; end $$`);
+      }
+      await c.query("grant all on all tables in schema public to anon, authenticated");
+      await c.query("grant all on all sequences in schema public to anon, authenticated");
+      await c.query("alter default privileges in schema public grant all on tables to anon, authenticated");
+      const reachable = () =>
+        c.query<{ n: string }>(`select count(*) as n from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind = 'r'
+          and (has_table_privilege('anon', c.oid, 'select,insert,update,delete') or has_table_privilege('authenticated', c.oid, 'select,insert,update,delete'))`);
+      expect(Number((await reachable()).rows[0]!.n)).toBeGreaterThan(10);
+
+      await c.query(migration);
+      expect(Number((await reachable()).rows[0]!.n)).toBe(0);
+      // Tables made by later migrations are not granted to them either.
+      await c.query("create table later_table (id int)");
+      expect((await c.query("select has_table_privilege('anon', 'later_table', 'select') as p")).rows[0].p).toBe(false);
+      await c.query("drop table later_table");
+      // And the owner, which the hub connects as, still has full access.
+      expect((await c.query("select count(*)::int as n from users")).rows[0].n).toBeGreaterThan(0);
+    } finally {
+      await c.end();
+    }
   });
 });

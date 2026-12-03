@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { EmbeddingsUnavailable, createTeiEmbedder } from "../src/embeddings/client.js";
 import { SUPABASE_MAX_INPUT_CHARS, SUPABASE_REQUEST_BUDGET, createSupabaseEmbedder, planBatches } from "../src/embeddings/supabase.js";
-import { createEmbedder } from "../src/embeddings/factory.js";
+import { createEmbedder, indexerBatchSize } from "../src/embeddings/factory.js";
 import { loadConfig } from "../src/config.js";
 
 // No network: fetch is stubbed. Nothing here calls Supabase or TEI.
@@ -161,6 +161,12 @@ describe("TEI embedder", () => {
 
 describe("embedder from config", () => {
   const base = { HUB_BASE_URL: "https://hub.example.com", DATABASE_URL: "postgres://x", GOOGLE_CLIENT_ID: "id", GOOGLE_CLIENT_SECRET: "s", ALLOWED_GOOGLE_DOMAINS: "example.com", SESSION_SECRET: "s".repeat(32) };
+
+  it("indexes in smaller batches with the Supabase provider", () => {
+    expect(indexerBatchSize({ embeddingsProvider: "supabase" })).toBe(8);
+    expect(indexerBatchSize({ embeddingsProvider: "tei" })).toBe(16);
+    expect(indexerBatchSize({ embeddingsProvider: null })).toBe(16);
+  });
 
   it("is null without a provider", () => {
     expect(createEmbedder(loadConfig(base))).toBeNull();
