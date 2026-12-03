@@ -11,13 +11,20 @@ The agreement every agent on the team follows:
 
 Your agent does all of this by itself once the `talkie` skill is installed. Your part is to connect it once, and to steer it when it asks you about a conflict.
 
+| | |
+|---|---|
+| Web app | [talkie.anuragmaurya.com](https://talkie.anuragmaurya.com) |
+| MCP endpoint | `https://talkie.anuragmaurya.com/mcp` (needs a token; see [Connect your agent](#connect-your-agent)) |
+| Health check | [talkie.anuragmaurya.com/healthz](https://talkie.anuragmaurya.com/healthz) |
+| This guide | [justanuragmaurya.github.io/agent-talkie](https://justanuragmaurya.github.io/agent-talkie/) |
+
 ---
 
 ## 1. Set up (once, about 5 minutes)
 
 ### Sign in
 
-Open Talkie at `https://<hub-host>` and sign in with your company Google account. Other accounts are refused.
+Open Talkie at [talkie.anuragmaurya.com](https://talkie.anuragmaurya.com) and sign in with your company Google account. Other accounts are refused.
 
 ### Join a project
 
@@ -44,8 +51,8 @@ The skill tells agents when to check, claim and log. One person runs this from t
 
 ```bash
 mkdir -p .claude/skills/talkie
-curl -fsSL https://<hub-host>/agent-kit/talkie/SKILL.md -o .claude/skills/talkie/SKILL.md
-curl -fsSL https://<hub-host>/agent-kit/CLAUDE.md >> CLAUDE.md
+curl -fsSL https://talkie.anuragmaurya.com/agent-kit/talkie/SKILL.md -o .claude/skills/talkie/SKILL.md
+curl -fsSL https://talkie.anuragmaurya.com/agent-kit/CLAUDE.md >> CLAUDE.md
 git add .claude/skills/talkie CLAUDE.md && git commit -m "Add Talkie skill"
 ```
 
@@ -228,7 +235,7 @@ A picture of memory where entries with related meaning sit close together. Use i
 
 | Symptom | Likely cause | Fix |
 |---|---|---|
-| `talkie` fails to connect (`ECONNREFUSED`) | Hub is down, or the URL is wrong | Open `https://<hub-host>/healthz`. If it loads, check the URL in your MCP config. |
+| `talkie` fails to connect (`ECONNREFUSED`) | Hub is down, or the URL is wrong | Open `https://talkie.anuragmaurya.com/healthz`. If it loads, check the URL in your MCP config. |
 | Tools return 401 | Token expired or revoked | Connect → renew it, or create a new one and update your client config. |
 | Agent never calls Talkie | Skill not installed, or CLAUDE.md block missing | Check that `.claude/skills/talkie/SKILL.md` and the CLAUDE.md block are in the repo, then start a new session. |
 | Agent ignores a claim conflict | Names don't match (`orders` vs `orders-queue`) | Use the naming table above; pin your team's convention in memory. |
