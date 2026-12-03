@@ -71,10 +71,11 @@ jobs:
           cache-to: type=gha,mode=max
 
   deploy:
-    name: Deploy to AWS
+    name: Deploy
     needs: [check, docker]
-    # Skipped until the repository variables from docs/deploy.md are set.
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.EC2_INSTANCE_ID != ''
+    # Skipped until the repository variables from docs/deploy.md are set:
+    # DEPLOY_SSH_HOST for your own server, EC2_INSTANCE_ID for the CloudFormation one.
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && (vars.DEPLOY_SSH_HOST != '' || vars.EC2_INSTANCE_ID != '')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment:
@@ -86,16 +87,34 @@ jobs:
     permissions:
       contents: read
       id-token: write # sign in to AWS with GitHub's OIDC token, no stored keys
+      packages: read # the server pulls the image with this job's short-lived token
     env:
       INSTANCE_ID: ${{ vars.EC2_INSTANCE_ID }}
+      SSH_HOST: ${{ vars.DEPLOY_SSH_HOST }}
       HUB_HOST: ${{ vars.HUB_HOST }}
     steps:
-      - uses: aws-actions/configure-aws-credentials@v6
+      - name: Run deploy.sh over SSH
+        if: env.SSH_HOST != ''
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ vars.DEPLOY_SSH_KNOWN_HOSTS }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          install -d -m 700 ~/.ssh
+          (umask 077; printf '%s\n' "$SSH_KEY" >~/.ssh/deploy_key)
+          printf '%s\n' "$KNOWN_HOSTS" >~/.ssh/known_hosts
+          # The key's forced command on the server only accepts "deploy <sha>".
+          printf '%s\n' "$GHCR_TOKEN" | ssh -i ~/.ssh/deploy_key -o BatchMode=yes -o StrictHostKeyChecking=yes \
+            -o ServerAliveInterval=30 "talkie-deploy@$SSH_HOST" "deploy $GITHUB_SHA"
+
+      - if: env.INSTANCE_ID != ''
+        uses: aws-actions/configure-aws-credentials@v6
         with:
           role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION }}
 
-      - name: Run deploy.sh on the server
+      - name: Run deploy.sh over SSM
+        if: env.INSTANCE_ID != ''
         run: |
           script="https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/deploy/server/deploy.sh"
           cmd="curl -fsSL --retry 3 '$script' -o /opt/talkie/deploy.sh && bash /opt/talkie/deploy.sh $GITHUB_SHA"

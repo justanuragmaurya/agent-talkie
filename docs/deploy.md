@@ -2,6 +2,11 @@
 
 Talkie runs on one EC2 server with Docker Compose. Deployment is automatic: every push to `main` that passes CI builds the hub image, pushes it to GitHub's container registry (private), and tells the server to run that version.
 
+There are two ways to set the server up:
+
+- **Your own server, deployed over SSH.** Any Ubuntu server you already have, no IAM roles needed, no backups. See [Your own server](#your-own-server-over-ssh). Production runs this way today.
+- **The CloudFormation server, deployed over SSM.** The template creates everything, including nightly backups to S3, but needs IAM permissions. The rest of this page describes it.
+
 ```
 push to main ─▶ CI: lint, test, build ─▶ image ghcr.io/<repo>-hub:<sha>
                                               │
@@ -23,7 +28,7 @@ The server has no SSH. Use **Session Manager** (EC2 console → the instance →
 
 ---
 
-## One-time setup
+## CloudFormation server: one-time setup
 
 About 30 minutes. Everything happens in the AWS console, GitHub and Google Cloud; no AWS CLI needed.
 
@@ -102,6 +107,43 @@ Go to **Actions → CI → Run workflow** on `main`, or push to `main`. The depl
 On a fresh server the first deploy takes a few minutes, because it pulls about 3 GB of images. The embedding model (about 130 MB) downloads on first start too; until it's ready, memory search falls back to keywords.
 
 Then open `https://<HUB_HOST>` and sign in with the `BOOTSTRAP_ADMIN_EMAIL` account. It becomes the org admin.
+
+---
+
+## Your own server, over SSH
+
+For an Ubuntu server you created yourself (production: `t3.medium` in ap-south-1, Ubuntu 26.04, behind Cloudflare). CI connects as the `talkie-deploy` user, whose key can only run `deploy <sha>` (`deploy/server/ssh-deploy`). The server pulls the image with the deploy job's own short-lived GitHub token, so no registry token is stored anywhere.
+
+**Server, once.** Copy `deploy/server/` to the server and run, with the public half of a new deploy key:
+
+```bash
+ssh-keygen -t ed25519 -N '' -C talkie-ci-deploy -f talkie-deploy
+scp -r deploy/server ubuntu@<ip>:talkie-setup
+ssh ubuntu@<ip> "cd talkie-setup && sudo ./setup-ubuntu.sh <HUB_HOST> '$(cat talkie-deploy.pub)'"
+```
+
+It installs Docker, writes `/opt/talkie/secrets.env` with a generated database password and session secret, and creates the deploy user. Then fill in the Google lines:
+
+```bash
+ssh -t ubuntu@<ip> sudo nano /opt/talkie/secrets.env
+```
+
+**GitHub, once.** Create the `production` environment (as in step 3 below), then:
+
+| Name | Kind | Value |
+|---|---|---|
+| `DEPLOY_SSH_KEY` | repository secret | contents of the private key `talkie-deploy`; then delete the local copy |
+| `DEPLOY_SSH_HOST` | repository variable | the server's public IP |
+| `DEPLOY_SSH_KNOWN_HOSTS` | repository variable | `ssh-keyscan -t ed25519 <ip>` output, checked against the key you saw on first login |
+| `HUB_HOST` | repository variable | the hostname |
+
+**Network.**
+- The security group must allow 80 and 443 from anywhere, and 22 from anywhere, because GitHub's runners have no fixed addresses. Only key logins are possible.
+- Give the instance an **Elastic IP**: a stop and start otherwise changes its public IP, and DNS and `DEPLOY_SSH_HOST` would point at nothing.
+
+**Cloudflare.** With the DNS record proxied (orange cloud), set **SSL/TLS → Full (strict)**. Caddy gets a real certificate through the proxy, as long as Cloudflare doesn't redirect plain HTTP to HTTPS before the first one is issued, so leave *Always Use HTTPS* off until the site works. *Flexible* makes Cloudflare talk HTTP to the server, which Caddy redirects to HTTPS, in a loop.
+
+**Deploy** with *Actions → CI → Run workflow*. Changing a secret: edit `/opt/talkie/secrets.env`, then re-run the deploy. Everything under [Running it](#running-it) applies, except backups: there are none on this server.
 
 ---
 
