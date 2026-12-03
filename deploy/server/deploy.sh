@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Deploy one commit of Talkie on the server (docs/deploy.md). CI runs it as
 # root through ssh-deploy, after pushing the image for that commit:
-#   REGISTRY_USER=… REGISTRY_TOKEN=… deploy.sh <full commit sha> <image repo>
+#   REGISTRY_USER=… REGISTRY_TOKEN=… deploy.sh <full commit sha> <image repo> <app.env
+# The app's settings (KEY='value' lines) come on stdin, from GitHub's
+# production environment; the server keeps them only in /opt/talkie/.env.
 # It pulls <image repo>:<sha>, replaces the running containers, and points the
 # server's shared Caddy (/opt/caddy, from setup-ubuntu.sh) at the hub.
 # Re-running it with the same sha is safe; with an older sha it rolls back.
@@ -35,15 +37,16 @@ for f in docker-compose.yml talkie.caddy server/backup.sh server/restore.sh serv
   curl -fsSL --retry 3 "$raw/$f" -o "$tmp/${f##*/}"
 done
 
-# 2. The env file: the secrets kept on the server, then what this script owns.
-{
-  cat "$dir/secrets.env"
+# 2. The env file: the app's settings from stdin, then what this script owns.
+(
+  umask 077
+  cat
   echo
   echo "HUB_IMAGE_REPO=$image"
   echo "HUB_VERSION=$sha"
-} >"$tmp/.env"
+) >"$tmp/.env"
 for key in HUB_HOST POSTGRES_PASSWORD GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET ALLOWED_GOOGLE_DOMAINS SESSION_SECRET; do
-  grep -q "^$key=." "$tmp/.env" || { echo "$dir/secrets.env has no value for $key" >&2; exit 1; }
+  grep -Eq "^$key='?[^']" "$tmp/.env" || { echo "No value for $key: set it in GitHub's production environment" >&2; exit 1; }
 done
 
 install -m 600 "$tmp/.env" .env
@@ -66,7 +69,7 @@ docker compose up --detach --no-build --remove-orphans --wait --wait-timeout 300
 
 # 4. Talkie's site on the shared Caddy. A reload that fails keeps the old
 # config running and fails the deploy.
-hub_host=$(grep '^HUB_HOST=' .env | tail -n 1 | cut -d= -f2-)
+hub_host=$(grep '^HUB_HOST=' .env | tail -n 1 | cut -d= -f2- | tr -d "'\"")
 [[ $hub_host =~ ^[A-Za-z0-9.-]+$ ]] || { echo "HUB_HOST is not a hostname: $hub_host" >&2; exit 1; }
 caddy_dir=${CADDY_DIR:-/opt/caddy}
 sed "s/__HUB_HOST__/$hub_host/" "$tmp/talkie.caddy" >"$tmp/site.caddy"

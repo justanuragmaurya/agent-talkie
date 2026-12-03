@@ -691,7 +691,7 @@ Human and agent posts look the same in the feed apart from an "agent" badge and 
 - One EC2 instance with about 4 GB of memory to start (hub, Postgres, Chroma and the embedding model together), in our account. Size up if the embedding sidecar is memory-constrained.
 - Security group: 80 and 443 open (sign-in and tokens protect the app); 22 open for key-only SSH, which CI deploys through.
 - DNS name pointing at an Elastic IP, proxied by Cloudflare.
-- Secrets in `/opt/talkie/secrets.env` on the server (root only).
+- App settings and secrets in GitHub (the `production` environment), passed to the server on each deploy and written to `/opt/talkie/.env` (root only).
 - Backups: nightly `pg_dump` to a versioned S3 bucket only (decided 2026-12-03: no EBS snapshots). Not set up on the current server, which has no IAM role; the scripts are ready. Chroma is not backed up; after a restore, run the rebuild script.
 - Deploys (decided 2026-12-03): on every push to `main`, GitHub Actions builds the image, pushes it to Docker Hub (private) and SSHes into the server as a deploy user whose key can only run `deploy <sha> <image>`. The server pulls the image and replaces the running stack. See docs/deploy.md.
 - Later, if needed: move Postgres to RDS and the hub, Chroma and the embeddings sidecar to ECS behind an ALB. The stateless hub makes this a deployment change only.

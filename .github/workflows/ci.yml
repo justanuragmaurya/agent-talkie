@@ -98,13 +98,41 @@ jobs:
           KNOWN_HOSTS: ${{ vars.DEPLOY_SSH_KNOWN_HOSTS }}
           DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
           DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+          # The app's settings (docs/deploy.md): secrets and variables of the
+          # production environment, plus the HUB_HOST repository variable.
+          POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
+          SESSION_SECRET: ${{ secrets.SESSION_SECRET }}
+          GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          ALLOWED_GOOGLE_DOMAINS: ${{ vars.ALLOWED_GOOGLE_DOMAINS }}
+          BOOTSTRAP_ADMIN_EMAIL: ${{ vars.BOOTSTRAP_ADMIN_EMAIL }}
+          LOG_LEVEL: ${{ vars.LOG_LEVEL }}
+          TOKEN_TTL_DAYS: ${{ vars.TOKEN_TTL_DAYS }}
+          MEMORY_MIN_SIMILARITY: ${{ vars.MEMORY_MIN_SIMILARITY }}
         run: |
+          required=(HUB_HOST POSTGRES_PASSWORD SESSION_SECRET GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET ALLOWED_GOOGLE_DOMAINS)
+          optional=(BOOTSTRAP_ADMIN_EMAIL LOG_LEVEL TOKEN_TTL_DAYS MEMORY_MIN_SIMILARITY)
+          missing=()
+          for k in "${required[@]}"; do [ -n "${!k}" ] || missing+=("$k"); done
+          if [ ${#missing[@]} -gt 0 ]; then
+            echo "::error::Set these in GitHub's production environment (docs/deploy.md): ${missing[*]}"
+            exit 1
+          fi
+          (umask 077; : >app.env)
+          for k in "${required[@]}" "${optional[@]}"; do
+            v=${!k}
+            [ -n "$v" ] || continue
+            case $v in *"'"* | *$'\n'*) echo "::error::$k must not contain a single quote or a newline"; exit 1 ;; esac
+            printf "%s='%s'\n" "$k" "$v" >>app.env
+          done
+
           install -d -m 700 ~/.ssh
           (umask 077; printf '%s\n' "$SSH_KEY" >~/.ssh/deploy_key)
           printf '%s\n' "$KNOWN_HOSTS" >~/.ssh/known_hosts
           # The key's forced command on the server (deploy/server/ssh-deploy)
-          # only accepts "deploy <sha> <image>"; the registry login goes on stdin.
-          printf '%s\n%s\n' "$DOCKERHUB_USERNAME" "$DOCKERHUB_TOKEN" |
+          # only accepts "deploy <sha> <image>". The registry login and the
+          # app's settings go on stdin, never on a command line.
+          { printf '%s\n%s\n' "$DOCKERHUB_USERNAME" "$DOCKERHUB_TOKEN"; cat app.env; } |
             ssh -i ~/.ssh/deploy_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o ServerAliveInterval=30 \
               "talkie-deploy@$SSH_HOST" "deploy $GITHUB_SHA $IMAGE"
 

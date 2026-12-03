@@ -51,33 +51,20 @@ Make a deploy key and run the setup script on the server:
 ```bash
 ssh-keygen -t ed25519 -N '' -C talkie-ci-deploy -f talkie-deploy
 scp -r deploy ubuntu@<ip>:talkie-setup
-ssh ubuntu@<ip> "sudo ./talkie-setup/server/setup-ubuntu.sh <HUB_HOST> '$(cat talkie-deploy.pub)'"
+ssh ubuntu@<ip> "sudo ./talkie-setup/server/setup-ubuntu.sh '$(cat talkie-deploy.pub)'"
 ```
 
 It does the following:
 - installs Docker and Compose
 - starts the server's Caddy in `/opt/caddy`
 - creates the `talkie-deploy` user
-- writes `/opt/talkie/secrets.env` with a generated database password and session secret
 
-Then fill in the four empty lines:
-
-```bash
-ssh -t ubuntu@<ip> sudo nano /opt/talkie/secrets.env
-```
-
-| Key | Value |
-|---|---|
-| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | from a Google OAuth client (Web application) with the redirect URI `https://<HUB_HOST>/auth/google/callback` |
-| `ALLOWED_GOOGLE_DOMAINS` | email domains allowed to sign in, comma-separated |
-| `BOOTSTRAP_ADMIN_EMAIL` | your email; that account becomes the admin |
-
-Don't change `POSTGRES_PASSWORD` after the first deploy: the database keeps the original.
+The app's settings aren't kept on the server: they live in GitHub (next step). Each deploy writes them to `/opt/talkie/.env`, readable only by root.
 
 ### 3. GitHub
 
 1. **Settings → Environments → New environment** `production`. Under *Deployment branches and tags*, choose **Selected branches** and add `main`.
-2. **Settings → Secrets and variables → Actions.** Add these at repository level:
+2. **Settings → Secrets and variables → Actions**, at repository level. These are the pipeline's own settings:
 
 | Name | Kind | Value |
 |---|---|---|
@@ -88,7 +75,31 @@ Don't change `POSTGRES_PASSWORD` after the first deploy: the database keeps the 
 | `DEPLOY_SSH_KEY` | secret | contents of the private key file `talkie-deploy`. Delete your local copy afterwards. |
 | `HUB_HOST` | variable | the hostname, e.g. `talkie.anuragmaurya.com` |
 
-CI skips the push and the deploy until `DOCKERHUB_USERNAME` and `DEPLOY_SSH_HOST` are set.
+3. **Settings → Environments → production**. These are the app's settings, under *Environment secrets* and *Environment variables*. Only the main-branch deploy job can read them.
+
+| Name | Kind | Required | Value |
+|---|---|---|---|
+| `POSTGRES_PASSWORD` | secret | yes | `openssl rand -hex 24`. Never change it after the first deploy: the database keeps the original. |
+| `SESSION_SECRET` | secret | yes | `openssl rand -hex 32` |
+| `GOOGLE_CLIENT_SECRET` | secret | yes | from the Google OAuth client (Web application) with redirect URI `https://<HUB_HOST>/auth/google/callback` |
+| `GOOGLE_CLIENT_ID` | variable | yes | from the same client |
+| `ALLOWED_GOOGLE_DOMAINS` | variable | yes | email domains allowed to sign in, comma-separated |
+| `BOOTSTRAP_ADMIN_EMAIL` | variable | no | your email; that account becomes the admin |
+| `LOG_LEVEL` | variable | no | `info` by default |
+| `TOKEN_TTL_DAYS` | variable | no | agent token lifetime, `90` by default |
+| `MEMORY_MIN_SIMILARITY` | variable | no | memory search cut-off, `0.6` by default |
+
+Values can't contain a single quote or a newline; the deploy job checks. From a terminal, the generated secrets never need to be shown:
+
+```bash
+openssl rand -hex 24 | gh secret set POSTGRES_PASSWORD --env production
+openssl rand -hex 32 | gh secret set SESSION_SECRET --env production
+gh secret set GOOGLE_CLIENT_SECRET --env production        # prompts for the value
+gh variable set GOOGLE_CLIENT_ID --env production --body '<client id>'
+gh variable set ALLOWED_GOOGLE_DOMAINS --env production --body 'example.com'
+```
+
+CI skips the push and the deploy until `DOCKERHUB_USERNAME` and `DEPLOY_SSH_HOST` are set. Once they are, a deploy with a required setting missing fails and names it.
 
 ### 4. DNS (Cloudflare)
 
@@ -148,7 +159,7 @@ sudo docker compose -f /opt/caddy/compose.yml up -d                  # after cha
 
 Don't edit `talkie.caddy` by hand: the next deploy overwrites it. Change `deploy/talkie.caddy` in the repo instead.
 
-**Change a secret:** edit `/opt/talkie/secrets.env`, then **Run workflow** (or re-run the latest deploy job).
+**Change a setting:** edit it in GitHub (production environment), then **Run workflow**, or re-run the latest deploy job.
 
 **Roll back:** open the CI run of the commit you want and choose **Re-run jobs → Deploy**. Every commit's image stays on Docker Hub under its sha. The one thing a rollback can't undo is a database migration.
 
@@ -172,7 +183,7 @@ sudo docker compose -f /opt/talkie/docker-compose.yml exec -T postgres pg_dump -
 | Docker job: `unauthorized` on login or push | Wrong `DOCKERHUB_USERNAME`, or the token is missing write access | Make a Read & Write token and update `DOCKERHUB_TOKEN`. |
 | Deploy: `Host key verification failed` | `DEPLOY_SSH_KNOWN_HOSTS` doesn't match the server (new instance or IP) | Run `ssh-keyscan -t ed25519 <ip>` again and update the variable, and `DEPLOY_SSH_HOST` if the IP changed. |
 | Deploy: `Permission denied (publickey)` | `DEPLOY_SSH_KEY` doesn't match the server's `talkie-deploy` key | Re-run `setup-ubuntu.sh` with the matching public key. |
-| Deploy: `secrets.env has no value for X` | A line in `/opt/talkie/secrets.env` is empty | Fill it in and redeploy. |
+| Deploy: `Set these in GitHub's production environment: X` | A required setting is missing | Add it under Settings → Environments → production, then redeploy. |
 | Deploy: `pull access denied` | Docker Hub repository name or token wrong | The image is `<DOCKERHUB_USERNAME>/talkie-hub`, which must exist and be readable with the token. |
 | Cloudflare 521 or 522 | Containers down, or 80/443 closed in the security group | `sudo docker compose ps` on the server. Check the security group. |
 | Cloudflare 525 or 526, or a redirect loop | SSL mode isn't Full (strict), or Caddy has no certificate yet | Set Full (strict), then `sudo docker logs caddy`. |

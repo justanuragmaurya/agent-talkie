@@ -2,9 +2,9 @@
 # The only thing CI's deploy key can run (docs/deploy.md). setup-ubuntu.sh
 # installs it as the forced command of the talkie-deploy user, run as root
 # through sudo. CI connects with
-#   printf '%s\n%s\n' "$user" "$token" | ssh talkie-deploy@<host> deploy <full sha> <image repo>
-# and it fetches deploy.sh at that commit and runs it, with the registry login
-# from stdin.
+#   { echo "$user"; echo "$token"; cat app.env; } | ssh talkie-deploy@<host> deploy <full sha> <image repo>
+# and it fetches deploy.sh at that commit and runs it. The registry login is
+# read here; the app's env lines stay on stdin for deploy.sh.
 set -euo pipefail
 export HOME=${HOME:-/root}
 

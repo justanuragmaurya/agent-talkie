@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # One-time setup of an Ubuntu server for Talkie, which CI then deploys to over
 # SSH (docs/deploy.md). Copy the repo's deploy/ folder over, then run as root:
-#   sudo ./server/setup-ubuntu.sh <hub hostname> '<CI deploy public key>' [owner/repo]
-# Safe to re-run: it keeps an existing secrets.env and Caddy's site files.
+#   sudo ./server/setup-ubuntu.sh '<CI deploy public key>' [owner/repo]
+# Safe to re-run: it keeps Caddy's site files. The app's settings live in
+# GitHub and arrive with each deploy.
 set -euo pipefail
 
-host=${1:?usage: setup-ubuntu.sh <hub hostname> <deploy public key> [owner/repo]}
-pubkey=${2:?usage: setup-ubuntu.sh <hub hostname> <deploy public key> [owner/repo]}
-repo=${3:-justanuragmaurya/agent-talkie}
+pubkey=${1:?usage: setup-ubuntu.sh <deploy public key> [owner/repo]}
+repo=${2:-justanuragmaurya/agent-talkie}
 here=$(cd "$(dirname "$0")" && pwd)
 dir=/opt/talkie
 user=talkie-deploy
@@ -32,24 +32,7 @@ GITHUB_REPO=$repo
 EOF
 chmod 600 "$dir/server.env"
 
-# 4. The app's secrets. Generated ones are filled in; Google ones are yours.
-if [[ ! -f $dir/secrets.env ]]; then
-  umask 077
-  cat >"$dir/secrets.env" <<EOF
-HUB_HOST=$host
-POSTGRES_PASSWORD=$(openssl rand -hex 24)
-SESSION_SECRET=$(openssl rand -hex 32)
-LOG_LEVEL=info
-# Fill these in, then deploy. Redirect URI: https://$host/auth/google/callback
-GOOGLE_CLIENT_ID=
-GOOGLE_CLIENT_SECRET=
-ALLOWED_GOOGLE_DOMAINS=
-BOOTSTRAP_ADMIN_EMAIL=
-EOF
-  umask 022
-fi
-
-# 5. The deploy user: its key can only run ssh-deploy, as root.
+# 4. The deploy user: its key can only run ssh-deploy, as root.
 install -m 755 -o root -g root "$here/ssh-deploy" "$dir/ssh-deploy"
 id "$user" >/dev/null 2>&1 || useradd --system --create-home --shell /bin/sh "$user"
 home=$(getent passwd "$user" | cut -d: -f6)
@@ -66,4 +49,4 @@ visudo -cf "$sudoers" >/dev/null
 install -m 440 "$sudoers" /etc/sudoers.d/talkie-deploy
 rm -f "$sudoers"
 
-echo "Ready. Next: fill in $dir/secrets.env, then run the CI deploy."
+echo "Ready. Next: set the app's settings in GitHub, then run the CI deploy."
