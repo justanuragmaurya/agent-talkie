@@ -5,7 +5,7 @@ import { createDb } from "./db/client.js";
 import { createTeiEmbedder } from "./embeddings/client.js";
 import { EventHub } from "./events/listener.js";
 import { createVectorIndex } from "./vectors/factory.js";
-import { MemoryIndexer } from "./vectors/indexer.js";
+import { MemoryIndexer, requeueOtherModels } from "./vectors/indexer.js";
 import { createLogger } from "./logger.js";
 
 async function main(): Promise<void> {
@@ -48,6 +48,12 @@ async function main(): Promise<void> {
       : {};
   let indexer: MemoryIndexer | null = null;
   if (memory.embedder && memory.index) {
+    try {
+      const requeued = await requeueOtherModels(db, memory.embedder.model);
+      if (requeued) logger.info({ entries: requeued, model: memory.embedder.model }, "embedding model changed: re-indexing memory");
+    } catch (err) {
+      logger.warn({ err: (err as Error).message }, "could not check memory for vectors from another embedding model; run vectors:rebuild if the model changed");
+    }
     indexer = new MemoryIndexer(db, memory.embedder, memory.index, logger);
     events.onAny((e) => e.t === "memory.written" && indexer?.wake());
     indexer.start();

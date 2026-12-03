@@ -1,0 +1,11 @@
+# Supabase CLI settings for Talkie's free-hosting setup (docs/deploy-free.md).
+# Only the Edge Function lives here; the database schema is managed by the
+# hub's Prisma migrations, not by Supabase migrations.
+project_id = "talkie"
+
+[functions.embed]
+# The hub calls this function with a secret key (sb_secret_...) in the
+# `apikey` header. Secret keys are not JWTs, so the platform JWT check is off
+# and the function checks the key itself with @supabase/server
+# (withSupabase, auth "secret:*"). Requests without a valid secret key get 401.
+verify_jwt = false

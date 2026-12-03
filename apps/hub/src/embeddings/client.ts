@@ -1,7 +1,10 @@
 /**
- * Embeddings come from the local sidecar (plan 10.1): Hugging Face Text
- * Embeddings Inference serving BAAI/bge-small-en-v1.5. The hub embeds both
- * entries and queries itself, so one model is used consistently.
+ * Embeddings for memory search (plan 10.1). The hub embeds both entries and
+ * queries itself, so one model is used consistently. Two providers:
+ *   - tei: the local Text Embeddings Inference sidecar serving
+ *     BAAI/bge-small-en-v1.5 (this file);
+ *   - supabase: a Supabase Edge Function running gte-small
+ *     (embeddings/supabase.ts, supabase/functions/embed).
  */
 export interface Embedder {
   readonly model: string;
@@ -12,7 +15,61 @@ export interface Embedder {
 
 export class EmbeddingsUnavailable extends Error {}
 
-const MAX_BATCH = 32; // TEI's default max_client_batch_size
+/**
+ * The shared request loop: split into batches, prefix queries, POST each
+ * batch, and check that every answer is one vector per input of the expected
+ * size. Any failure is an EmbeddingsUnavailable, so callers can fall back to
+ * keyword search and the indexer leaves entries pending.
+ */
+export async function embedInBatches(
+  texts: string[],
+  opts: {
+    /** Names the service in error messages. */
+    label: string;
+    batchSize: number;
+    dim: number;
+    queryPrefix: string;
+    query: boolean;
+    timeoutMs: number;
+    /** Applied to each text before sending (after the prefix). */
+    prepare?: (text: string) => string;
+    request: (inputs: string[], signal: AbortSignal) => Promise<Response>;
+  },
+): Promise<number[][]> {
+  const out: number[][] = [];
+  for (let i = 0; i < texts.length; i += opts.batchSize) {
+    const inputs = texts.slice(i, i + opts.batchSize).map((t) => {
+      const text = opts.query ? opts.queryPrefix + t : t;
+      return opts.prepare ? opts.prepare(text) : text;
+    });
+    let res: Response;
+    try {
+      res = await opts.request(inputs, AbortSignal.timeout(opts.timeoutMs));
+    } catch (err) {
+      throw new EmbeddingsUnavailable(`${opts.label} unreachable: ${(err as Error).message}`);
+    }
+    if (!res.ok) throw new EmbeddingsUnavailable(`${opts.label} answered ${res.status}: ${(await res.text().catch(() => "")).slice(0, 500)}`);
+    let vectors: unknown;
+    try {
+      vectors = await res.json();
+    } catch (err) {
+      throw new EmbeddingsUnavailable(`${opts.label} sent a body that is not JSON: ${(err as Error).message}`);
+    }
+    if (!Array.isArray(vectors) || vectors.length !== inputs.length) {
+      throw new EmbeddingsUnavailable(`${opts.label} returned ${Array.isArray(vectors) ? vectors.length : "no"} vectors for ${inputs.length} inputs.`);
+    }
+    for (const v of vectors as unknown[]) {
+      if (!Array.isArray(v) || !v.every((x) => typeof x === "number" && Number.isFinite(x))) {
+        throw new EmbeddingsUnavailable(`${opts.label} returned something other than arrays of numbers.`);
+      }
+      if (v.length !== opts.dim) throw new EmbeddingsUnavailable(`Expected ${opts.dim}-dimensional vectors, got ${v.length}. Check EMBEDDINGS_DIM.`);
+    }
+    out.push(...(vectors as number[][]));
+  }
+  return out;
+}
+
+const TEI_MAX_BATCH = 32; // TEI's default max_client_batch_size
 
 export function createTeiEmbedder(opts: {
   url: string;
@@ -26,31 +83,23 @@ export function createTeiEmbedder(opts: {
   return {
     model: opts.model,
     dim: opts.dim,
-    async embed(texts, { query = false } = {}) {
-      const out: number[][] = [];
-      for (let i = 0; i < texts.length; i += MAX_BATCH) {
-        const inputs = texts.slice(i, i + MAX_BATCH).map((t) => (query ? opts.queryPrefix + t : t));
-        let res: Response;
-        try {
-          res = await fetch(endpoint, {
+    embed: (texts, { query = false } = {}) =>
+      embedInBatches(texts, {
+        label: "Embeddings sidecar",
+        batchSize: TEI_MAX_BATCH,
+        dim: opts.dim,
+        queryPrefix: opts.queryPrefix,
+        query,
+        timeoutMs: opts.timeoutMs ?? 15_000,
+        request: (inputs, signal) =>
+          fetch(endpoint, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             // truncate: long entries are cut at the model's input limit (512 tokens).
             body: JSON.stringify({ inputs, normalize: true, truncate: true }),
-            signal: AbortSignal.timeout(opts.timeoutMs ?? 15_000),
-          });
-        } catch (err) {
-          throw new EmbeddingsUnavailable(`Embeddings sidecar unreachable: ${(err as Error).message}`);
-        }
-        if (!res.ok) throw new EmbeddingsUnavailable(`Embeddings sidecar answered ${res.status}: ${await res.text().catch(() => "")}`);
-        const vectors = (await res.json()) as number[][];
-        for (const v of vectors) {
-          if (v.length !== opts.dim) throw new EmbeddingsUnavailable(`Expected ${opts.dim}-dimensional vectors, got ${v.length}. Check EMBEDDINGS_DIM.`);
-        }
-        out.push(...vectors);
-      }
-      return out;
-    },
+            signal,
+          }),
+      }),
   };
 }
 

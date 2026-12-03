@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createLogger } from "../../src/logger.js";
 import type { BoardActor } from "../../src/services/board.js";
 import * as memory from "../../src/services/memory.js";
-import { MemoryIndexer } from "../../src/vectors/indexer.js";
+import { MemoryIndexer, requeueOtherModels } from "../../src/vectors/indexer.js";
 import { rebuildIndex } from "../../src/vectors/rebuild.js";
 import { type VectorIndex, VectorIndexUnavailable } from "../../src/vectors/vectorIndex.js";
 import { createTestDb, type TestDb } from "./db.js";
@@ -215,6 +215,24 @@ export function memoryBehaviourSuite(store: VectorStoreUnderTest): void {
       expect((await search("written while the index was down")).hits[0]!.entry.id).toBe(e.id); // keyword still works
       down = false;
       expect(await flakyIndexer.drain()).toBeGreaterThanOrEqual(1);
+      expect(await indexedIds()).toEqual(await activeIds());
+    });
+
+    it("re-indexes entries embedded by another model when the model changes", async () => {
+      await indexer.drain();
+      const model = createFakeEmbedder(store.dim).model;
+      const active = await activeIds();
+      expect(await requeueOtherModels(t.db, model)).toBe(0);
+      const swapped = { ...createFakeEmbedder(store.dim), model: "another-model" };
+      // A new EMBEDDINGS_MODEL: every active entry goes back in the queue...
+      expect(await requeueOtherModels(t.db, swapped.model)).toBeGreaterThanOrEqual(active.length);
+      expect(await t.db.memoryEntry.count({ where: { id: { in: active }, indexedAt: null } })).toBe(active.length);
+      await new MemoryIndexer(t.db, swapped, index, logger).drain();
+      const rows = await t.db.memoryEntry.findMany({ where: { id: { in: active } }, select: { embeddingModel: true } });
+      expect(new Set(rows.map((r) => r.embeddingModel))).toEqual(new Set(["another-model"]));
+      // ...and switching back does the same.
+      expect(await requeueOtherModels(t.db, model)).toBeGreaterThanOrEqual(active.length);
+      await indexer.drain();
       expect(await indexedIds()).toEqual(await activeIds());
     });
 

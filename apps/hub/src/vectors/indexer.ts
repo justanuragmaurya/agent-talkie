@@ -13,6 +13,24 @@ interface PendingRow {
 }
 
 /**
+ * Active entries whose vector came from a different embedding model (each row
+ * records the model in embedding_model) are marked pending, so the indexer
+ * re-embeds them and overwrites their vectors. Run at startup: changing
+ * EMBEDDINGS_MODEL, or switching EMBEDDINGS_PROVIDER, then re-indexes on its
+ * own. Returns how many entries were queued. Until the indexer catches up,
+ * vector search compares new query vectors with some old ones; keyword search
+ * is unaffected. If the new model has a different dimension and the store is
+ * Chroma, run `vectors:rebuild` instead: a Chroma collection keeps the
+ * dimension of its first vector.
+ */
+export async function requeueOtherModels(db: Db, model: string): Promise<number> {
+  return db.$executeRaw`
+    update memory_entries set indexed_at = null
+    where indexed_at is not null and status = 'active'
+      and embedding_model is distinct from ${model}`;
+}
+
+/**
  * Keeps the vector index in line with Postgres (plan 10.3). Rows with indexed_at null
  * are picked up in batches with FOR UPDATE SKIP LOCKED, so several hub
  * processes never work on the same row: active entries are embedded and
