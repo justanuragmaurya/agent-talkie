@@ -6,7 +6,7 @@
 #   sudo /opt/talkie/restore.sh --list
 # Add --yes to skip the confirmation prompt.
 set -euo pipefail
-# SSM commands and systemd services may run without HOME; docker and aws need it.
+# systemd services and SSH forced commands may run without HOME; docker and aws need it.
 export HOME=${HOME:-/root}
 
 dir=${TALKIE_DIR:-/opt/talkie}

@@ -4,7 +4,7 @@
 #   sudo /opt/talkie/backup.sh
 # Chroma is not backed up: restore.sh rebuilds it from Postgres.
 set -euo pipefail
-# SSM commands and systemd services may run without HOME; docker and aws need it.
+# systemd services and SSH forced commands may run without HOME; docker and aws need it.
 export HOME=${HOME:-/root}
 
 dir=${TALKIE_DIR:-/opt/talkie}

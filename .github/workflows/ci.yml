@@ -1,7 +1,8 @@
 name: CI
 
-# Every push to main that passes runs the deploy job (docs/deploy.md), once
-# the AWS variables are set. "Run workflow" on main redeploys by hand.
+# Every push to main (including merged PRs) that passes pushes the hub image to
+# Docker Hub and deploys it to the server over SSH (docs/deploy.md).
+# "Run workflow" on main redeploys by hand.
 on:
   pull_request:
   push:
@@ -40,23 +41,24 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: read
-      packages: write
     env:
-      # Pushed (private, to GitHub's registry) only from main.
-      PUSH: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+      # Pushed to Docker Hub only from main, once DOCKERHUB_USERNAME is set.
+      PUSH: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.DOCKERHUB_USERNAME != '' }}
+      DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
     outputs:
       image: ${{ steps.name.outputs.image }}
     steps:
       - uses: actions/checkout@v7
       - id: name
-        run: echo "image=ghcr.io/${GITHUB_REPOSITORY,,}-hub" >> "$GITHUB_OUTPUT"
+        run: |
+          user=${DOCKERHUB_USERNAME:-local}
+          echo "image=${user,,}/talkie-hub" >> "$GITHUB_OUTPUT"
       - uses: docker/setup-buildx-action@v4
       - if: env.PUSH == 'true'
         uses: docker/login-action@v4
         with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
       - uses: docker/build-push-action@v7
         with:
           context: .
@@ -73,9 +75,8 @@ jobs:
   deploy:
     name: Deploy
     needs: [check, docker]
-    # Skipped until the repository variables from docs/deploy.md are set:
-    # DEPLOY_SSH_HOST for your own server, EC2_INSTANCE_ID for the CloudFormation one.
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && (vars.DEPLOY_SSH_HOST != '' || vars.EC2_INSTANCE_ID != '')
+    # Skipped until the variables and secrets in docs/deploy.md are set.
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.DOCKERHUB_USERNAME != '' && vars.DEPLOY_SSH_HOST != ''
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment:
@@ -86,56 +87,26 @@ jobs:
       cancel-in-progress: false
     permissions:
       contents: read
-      id-token: write # sign in to AWS with GitHub's OIDC token, no stored keys
-      packages: read # the server pulls the image with this job's short-lived token
     env:
-      INSTANCE_ID: ${{ vars.EC2_INSTANCE_ID }}
-      SSH_HOST: ${{ vars.DEPLOY_SSH_HOST }}
+      IMAGE: ${{ needs.docker.outputs.image }}
       HUB_HOST: ${{ vars.HUB_HOST }}
     steps:
-      - name: Run deploy.sh over SSH
-        if: env.SSH_HOST != ''
+      - name: Pull and run the new image on the server
         env:
+          SSH_HOST: ${{ vars.DEPLOY_SSH_HOST }}
           SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
           KNOWN_HOSTS: ${{ vars.DEPLOY_SSH_KNOWN_HOSTS }}
-          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
         run: |
           install -d -m 700 ~/.ssh
           (umask 077; printf '%s\n' "$SSH_KEY" >~/.ssh/deploy_key)
           printf '%s\n' "$KNOWN_HOSTS" >~/.ssh/known_hosts
-          # The key's forced command on the server only accepts "deploy <sha>".
-          printf '%s\n' "$GHCR_TOKEN" | ssh -i ~/.ssh/deploy_key -o BatchMode=yes -o StrictHostKeyChecking=yes \
-            -o ServerAliveInterval=30 "talkie-deploy@$SSH_HOST" "deploy $GITHUB_SHA"
-
-      - if: env.INSTANCE_ID != ''
-        uses: aws-actions/configure-aws-credentials@v6
-        with:
-          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
-          aws-region: ${{ vars.AWS_REGION }}
-
-      - name: Run deploy.sh over SSM
-        if: env.INSTANCE_ID != ''
-        run: |
-          script="https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/deploy/server/deploy.sh"
-          cmd="curl -fsSL --retry 3 '$script' -o /opt/talkie/deploy.sh && bash /opt/talkie/deploy.sh $GITHUB_SHA"
-          id=$(aws ssm send-command \
-            --instance-ids "$INSTANCE_ID" \
-            --document-name AWS-RunShellScript \
-            --comment "Deploy ${GITHUB_SHA::7}" \
-            --parameters "$(jq -cn --arg c "$cmd" '{commands: [$c], executionTimeout: ["900"]}')" \
-            --query Command.CommandId --output text)
-          echo "SSM command $id"
-          status=Pending
-          for _ in $(seq 1 100); do
-            sleep 10
-            status=$(aws ssm get-command-invocation --command-id "$id" --instance-id "$INSTANCE_ID" \
-              --query Status --output text 2>/dev/null || echo Pending)
-            case $status in Pending|InProgress|Delayed) continue ;; *) break ;; esac
-          done
-          aws ssm get-command-invocation --command-id "$id" --instance-id "$INSTANCE_ID" \
-            --query '[StandardOutputContent, StandardErrorContent]' --output text || true
-          echo "Status: $status"
-          [ "$status" = Success ]
+          # The key's forced command on the server (deploy/server/ssh-deploy)
+          # only accepts "deploy <sha> <image>"; the registry login goes on stdin.
+          printf '%s\n%s\n' "$DOCKERHUB_USERNAME" "$DOCKERHUB_TOKEN" |
+            ssh -i ~/.ssh/deploy_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o ServerAliveInterval=30 \
+              "talkie-deploy@$SSH_HOST" "deploy $GITHUB_SHA $IMAGE"
 
       - name: Check the live hub
         if: env.HUB_HOST != ''

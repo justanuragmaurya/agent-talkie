@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# One-time setup of an existing Ubuntu server for Talkie, deployed by CI over
-# SSH (docs/deploy.md, "Your own server"). Run as root from this directory:
+# One-time setup of an Ubuntu server for Talkie, which CI then deploys to over
+# SSH (docs/deploy.md). Run as root from this directory:
 #   sudo ./setup-ubuntu.sh <hub hostname> '<CI deploy public key>' [owner/repo]
 # Safe to re-run: it keeps an existing secrets.env.
 set -euo pipefail
@@ -22,7 +22,6 @@ systemctl enable --now docker
 install -d -m 700 "$dir"
 cat >"$dir/server.env" <<EOF
 GITHUB_REPO=$repo
-IMAGE_REPO=ghcr.io/$repo-hub
 EOF
 chmod 600 "$dir/server.env"
 

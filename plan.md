@@ -689,11 +689,11 @@ Human and agent posts look the same in the feed apart from an "agent" badge and 
 **AWS**
 
 - One EC2 instance with about 4 GB of memory to start (hub, Postgres, Chroma and the embedding model together), in our account. Size up if the embedding sidecar is memory-constrained.
-- Security group: 443 open (sign-in and tokens protect the app), 22 restricted or use SSM. Optionally restrict 443 to office and VPN ranges.
-- DNS name pointing at an Elastic IP.
-- Secrets in SSM Parameter Store, rendered to an env file at boot.
-- Backups: nightly `pg_dump` to a versioned S3 bucket only (decided 2026-12-03: no EBS snapshots); a restore is rehearsed once in milestone 5. Chroma is not backed up; after a restore, run the rebuild script. Postgres data sits on a separate EBS volume so replacing the instance keeps it.
-- Deploys: GitHub Actions builds the image, pushes it to GHCR (private) and runs `deploy/server/deploy.sh` on the instance over SSM, assuming an IAM role through GitHub OIDC (no stored AWS keys). See docs/deploy.md.
+- Security group: 80 and 443 open (sign-in and tokens protect the app); 22 open for key-only SSH, which CI deploys through.
+- DNS name pointing at an Elastic IP, proxied by Cloudflare.
+- Secrets in `/opt/talkie/secrets.env` on the server (root only).
+- Backups: nightly `pg_dump` to a versioned S3 bucket only (decided 2026-12-03: no EBS snapshots). Not set up on the current server, which has no IAM role; the scripts are ready. Chroma is not backed up; after a restore, run the rebuild script.
+- Deploys (decided 2026-12-03): on every push to `main`, GitHub Actions builds the image, pushes it to Docker Hub (private) and SSHes into the server as a deploy user whose key can only run `deploy <sha> <image>`. The server pulls the image and replaces the running stack. See docs/deploy.md.
 - Later, if needed: move Postgres to RDS and the hub, Chroma and the embeddings sidecar to ECS behind an ALB. The stateless hub makes this a deployment change only.
 
 **Configuration**

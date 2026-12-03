@@ -1,120 +1,46 @@
-# Deploying Talkie to AWS
+# Deploying Talkie
 
-Talkie runs on one EC2 server with Docker Compose. Deployment is automatic: every push to `main` that passes CI builds the hub image, pushes it to GitHub's container registry (private), and tells the server to run that version.
-
-There are two ways to set the server up:
-
-- **Your own server, deployed over SSH.** Any Ubuntu server you already have, no IAM roles needed, no backups. See [Your own server](#your-own-server-over-ssh). Production runs this way today.
-- **The CloudFormation server, deployed over SSM.** The template creates everything, including nightly backups to S3, but needs IAM permissions. The rest of this page describes it.
+Talkie runs on one EC2 server (Ubuntu) with Docker Compose. Every push to `main`, including a merged pull request, deploys automatically once CI passes:
 
 ```
-push to main ─▶ CI: lint, test, build ─▶ image ghcr.io/<repo>-hub:<sha>
-                                              │
-GitHub Actions ── OIDC, no stored keys ──▶ AWS SSM ──▶ server: deploy.sh <sha>
-                                                          ├─ deploy files from the repo at <sha>
-                                                          ├─ .env from Parameter Store
-                                                          └─ docker compose pull && up --wait
-server, nightly 02:30 IST ── pg_dump ──▶ S3 bucket (30 days)
+push / merge to main
+  └─ CI: lint, typecheck, test, build
+       └─ build the hub image ─▶ Docker Hub  <user>/talkie-hub:<sha>   (private)
+            └─ SSH to the server as talkie-deploy: "deploy <sha> <image>"
+                 └─ deploy.sh: log in, pull, log out, docker compose up
+                      caddy :80/:443 ─▶ hub ─▶ postgres, chroma, embeddings
 ```
+
+- **Replacing the old version.** `docker compose up` swaps only the containers whose image changed, so a deploy mostly restarts the hub. Postgres and Chroma keep their data in Docker volumes.
+- **Caddy** runs as a container in the same stack. It is the reverse proxy and gets the HTTPS certificate for `HUB_HOST` itself.
+- **The deploy key** can only run `deploy/server/ssh-deploy`, which accepts `deploy <sha> <image>` and nothing else: no shell, no forwarding.
+- **The Docker Hub token** reaches the server only for the pull. The server logs out straight after, so the token isn't stored on it.
 
 | Piece | Where |
 |---|---|
-| AWS resources (server, data volume, Elastic IP, backup bucket, roles) | `deploy/aws/talkie.yml` (CloudFormation) |
+| The pipeline | `docker` and `deploy` jobs in `.github/workflows/ci.yml` |
 | What runs on the server | `deploy/docker-compose.yml`, `deploy/Caddyfile` |
-| Deploy, backup and restore scripts | `deploy/server/` |
-| The pipeline | the `docker` and `deploy` jobs in `.github/workflows/ci.yml` |
-
-The server has no SSH. Use **Session Manager** (EC2 console → the instance → Connect) for a shell.
+| Server setup, deploy, backup, restore | `deploy/server/` |
 
 ---
 
-## CloudFormation server: one-time setup
+## One-time setup
 
-About 30 minutes. Everything happens in the AWS console, GitHub and Google Cloud; no AWS CLI needed.
+### 1. Docker Hub
 
-### 1. Create the AWS stack
+1. Create a **private** repository named `talkie-hub`.
+2. Under **Account settings → Personal access tokens**, create a token with **Read & Write** access.
 
-1. In the AWS console, switch to **Asia Pacific (Mumbai) ap-south-1**.
-2. Open **CloudFormation → Create stack → With new resources**. Choose **Upload a template file** and pick `deploy/aws/talkie.yml`.
-3. Name the stack `talkie`. The defaults fit (`t3.medium`, 30 GB root, 20 GB data, 30 days of backups).
-   - **GitHubOidcProviderArn:** leave empty, unless **IAM → Identity providers** already lists `token.actions.githubusercontent.com`. In that case paste its ARN, because an account can only have one.
-4. Tick the IAM acknowledgement and create the stack. It takes about 5 minutes.
-5. Open the stack's **Outputs** tab. You need `PublicIp`, `InstanceId`, `DeployRoleArn` and `Region` below.
+### 2. The server
 
-### 2. Store the secrets in Parameter Store
+You need an Ubuntu EC2 instance (production: `t3.medium`, ap-south-1, Ubuntu 26.04, 30 GB disk).
 
-Open **Systems Manager → Parameter Store → Create parameter**. Make both parameters with type **SecureString** and the default key.
+- **Security group:**
+  - allow 80 and 443 from anywhere
+  - allow 22 from anywhere, because GitHub's runners have no fixed addresses (logins are key-only)
+- **Elastic IP:** attach one. Without it, a stop and start changes the public IP.
 
-**`/talkie/prod/env`** holds the app's environment, one `KEY=value` per line:
-
-```
-HUB_HOST=talkie.example.com
-POSTGRES_PASSWORD=<openssl rand -hex 24>
-GOOGLE_CLIENT_ID=<from Google Cloud>
-GOOGLE_CLIENT_SECRET=<from Google Cloud>
-ALLOWED_GOOGLE_DOMAINS=scalerailabs.com
-BOOTSTRAP_ADMIN_EMAIL=<your email>
-SESSION_SECRET=<openssl rand -hex 32>
-LOG_LEVEL=info
-```
-
-- Leave out `HUB_IMAGE_REPO`, `HUB_VERSION` and `PG_DATA_PATH`: `deploy.sh` sets those.
-- `POSTGRES_PASSWORD` can't be changed after the first deploy without also changing it inside Postgres, so pick it once.
-- If the hostname isn't decided yet, use a placeholder. The app will run, but HTTPS won't work until the real name is set (see step 4).
-
-**`/talkie/prod/ghcr-token`** is a token the server uses to pull the private image:
-1. Create it at GitHub → Settings → Developer settings → **Personal access tokens (classic)**, signed in as the repo owner.
-2. Select only the `read:packages` scope.
-3. Give it an expiry you'll remember to renew, and note the date: when it expires, deploys fail at "docker login".
-
-### 3. Configure GitHub
-
-**Make the image private (once).** The first CI run on `main` creates the package `agent-talkie-hub`, and GitHub makes it public because the repo is public. Open https://github.com/users/justanuragmaurya/packages/container/agent-talkie-hub/settings, then **Danger Zone → Change visibility → Private**. It stays private for every later push. To check, an anonymous pull should now be refused:
-
-```bash
-docker logout ghcr.io; docker pull ghcr.io/justanuragmaurya/agent-talkie-hub:latest   # expect "denied"
-```
-
-Then, in the repo's **Settings**:
-
-1. **Environments → New environment** named `production`. Under *Deployment branches and tags*, choose **Selected branches** and add `main`. The AWS role only trusts this environment.
-2. **Secrets and variables → Actions → Variables** tab. Add these as **Repository** variables, not environment variables: the deploy job checks them before it enters the environment.
-
-| Variable | Value |
-|---|---|
-| `AWS_REGION` | `ap-south-1` |
-| `AWS_DEPLOY_ROLE_ARN` | stack output `DeployRoleArn` |
-| `EC2_INSTANCE_ID` | stack output `InstanceId` |
-| `HUB_HOST` | the hostname, e.g. `talkie.example.com`; leave unset until DNS is ready |
-
-Until `EC2_INSTANCE_ID` is set, CI skips the deploy job, so this can be done in any order.
-
-### 4. DNS and Google sign-in
-
-Once the hostname is decided:
-
-1. Add a DNS **A record** for it pointing at the stack output `PublicIp`.
-2. In Google Cloud → APIs & Services → Credentials → your OAuth client, add the redirect URI `https://<HUB_HOST>/auth/google/callback`.
-3. Put the hostname in `/talkie/prod/env` (`HUB_HOST=`) and in the `HUB_HOST` repo variable.
-4. Redeploy (next step). Caddy gets the HTTPS certificate automatically as soon as DNS points at the server.
-
-### 5. First deploy
-
-Go to **Actions → CI → Run workflow** on `main`, or push to `main`. The deploy job:
-- runs `deploy.sh` on the server and prints its output
-- if `HUB_HOST` is set, waits for `https://<HUB_HOST>/healthz` to report the new commit
-
-On a fresh server the first deploy takes a few minutes, because it pulls about 3 GB of images. The embedding model (about 130 MB) downloads on first start too; until it's ready, memory search falls back to keywords.
-
-Then open `https://<HUB_HOST>` and sign in with the `BOOTSTRAP_ADMIN_EMAIL` account. It becomes the org admin.
-
----
-
-## Your own server, over SSH
-
-For an Ubuntu server you created yourself (production: `t3.medium` in ap-south-1, Ubuntu 26.04, behind Cloudflare). CI connects as the `talkie-deploy` user, whose key can only run `deploy <sha>` (`deploy/server/ssh-deploy`). The server pulls the image with the deploy job's own short-lived GitHub token, so no registry token is stored anywhere.
-
-**Server, once.** Copy `deploy/server/` to the server and run, with the public half of a new deploy key:
+Make a deploy key and run the setup script on the server:
 
 ```bash
 ssh-keygen -t ed25519 -N '' -C talkie-ci-deploy -f talkie-deploy
@@ -122,34 +48,55 @@ scp -r deploy/server ubuntu@<ip>:talkie-setup
 ssh ubuntu@<ip> "cd talkie-setup && sudo ./setup-ubuntu.sh <HUB_HOST> '$(cat talkie-deploy.pub)'"
 ```
 
-It installs Docker, writes `/opt/talkie/secrets.env` with a generated database password and session secret, and creates the deploy user. Then fill in the Google lines:
+It installs Docker and Compose, creates the `talkie-deploy` user and writes `/opt/talkie/secrets.env` with a generated database password and session secret.
+
+Then fill in the four empty lines:
 
 ```bash
 ssh -t ubuntu@<ip> sudo nano /opt/talkie/secrets.env
 ```
 
-**GitHub, once.** Create the `production` environment (as in step 3 below), then:
+| Key | Value |
+|---|---|
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | from a Google OAuth client (Web application) with the redirect URI `https://<HUB_HOST>/auth/google/callback` |
+| `ALLOWED_GOOGLE_DOMAINS` | email domains allowed to sign in, comma-separated |
+| `BOOTSTRAP_ADMIN_EMAIL` | your email; that account becomes the admin |
+
+Don't change `POSTGRES_PASSWORD` after the first deploy: the database keeps the original.
+
+### 3. GitHub
+
+1. **Settings → Environments → New environment** `production`. Under *Deployment branches and tags*, choose **Selected branches** and add `main`.
+2. **Settings → Secrets and variables → Actions.** Add these at repository level:
 
 | Name | Kind | Value |
 |---|---|---|
-| `DEPLOY_SSH_KEY` | repository secret | contents of the private key `talkie-deploy`; then delete the local copy |
-| `DEPLOY_SSH_HOST` | repository variable | the server's public IP |
-| `DEPLOY_SSH_KNOWN_HOSTS` | repository variable | `ssh-keyscan -t ed25519 <ip>` output, checked against the key you saw on first login |
-| `HUB_HOST` | repository variable | the hostname |
+| `DOCKERHUB_USERNAME` | variable | your Docker Hub username |
+| `DOCKERHUB_TOKEN` | secret | the token from step 1 |
+| `DEPLOY_SSH_HOST` | variable | the server's public IP |
+| `DEPLOY_SSH_KNOWN_HOSTS` | variable | output of `ssh-keyscan -t ed25519 <ip>` |
+| `DEPLOY_SSH_KEY` | secret | contents of the private key file `talkie-deploy`. Delete your local copy afterwards. |
+| `HUB_HOST` | variable | the hostname, e.g. `talkie.anuragmaurya.com` |
 
-**Network.**
-- The security group must allow 80 and 443 from anywhere, and 22 from anywhere, because GitHub's runners have no fixed addresses. Only key logins are possible.
-- Give the instance an **Elastic IP**: a stop and start otherwise changes its public IP, and DNS and `DEPLOY_SSH_HOST` would point at nothing.
+CI skips the push and the deploy until `DOCKERHUB_USERNAME` and `DEPLOY_SSH_HOST` are set.
 
-**Cloudflare.** With the DNS record proxied (orange cloud), set **SSL/TLS → Full (strict)**. Caddy gets a real certificate through the proxy, as long as Cloudflare doesn't redirect plain HTTP to HTTPS before the first one is issued, so leave *Always Use HTTPS* off until the site works. *Flexible* makes Cloudflare talk HTTP to the server, which Caddy redirects to HTTPS, in a loop.
+### 4. DNS (Cloudflare)
 
-**Deploy** with *Actions → CI → Run workflow*. Changing a secret: edit `/opt/talkie/secrets.env`, then re-run the deploy. Everything under [Running it](#running-it) applies, except backups: there are none on this server.
+1. Add an **A record** for `HUB_HOST` pointing at the server's IP. Proxied (orange cloud) is fine.
+2. Set **SSL/TLS** to **Full (strict)**. *Flexible* makes Cloudflare talk plain HTTP to the server, which Caddy redirects to HTTPS, so you get a redirect loop.
+3. Keep **Always Use HTTPS** off until the first certificate is issued. Caddy gets it over plain HTTP, through the proxy.
+
+### 5. First deploy
+
+Go to **Actions → CI → Run workflow** on `main`, or push to `main`. The first deploy takes a few minutes, because it pulls about 3 GB of images. The embedding model (about 130 MB) downloads on first start too; until it's ready, memory search falls back to keywords.
+
+Then sign in at `https://<HUB_HOST>` with the `BOOTSTRAP_ADMIN_EMAIL` account.
 
 ---
 
 ## Running it
 
-All commands run in a Session Manager shell on the server.
+For a shell, run `ssh ubuntu@<ip>`.
 
 **Status and logs**
 
@@ -159,48 +106,20 @@ sudo docker compose ps
 sudo docker compose logs -f hub        # or caddy, postgres, chroma, embeddings
 ```
 
-**Change a secret or setting:** edit `/talkie/prod/env` in Parameter Store, then re-run the latest CI run's deploy job, or use *Run workflow*.
+**Change a secret:** edit `/opt/talkie/secrets.env`, then **Run workflow** (or re-run the latest deploy job).
 
-**Roll back:** open the CI run of the commit you want in GitHub Actions and choose **Re-run jobs → deploy**. Each deploy runs exactly the image built for its commit. Images from the last week stay on the server, so a rollback doesn't need to pull. The one thing a rollback can't undo is a database migration: restore a backup taken before it instead.
+**Roll back:** open the CI run of the commit you want and choose **Re-run jobs → Deploy**. Every commit's image stays on Docker Hub under its sha. The one thing a rollback can't undo is a database migration.
 
-**Backups**
+**Backups** aren't set up on this server yet: they need an S3 bucket and an IAM role on the instance. When those exist:
+1. Add `AWS_REGION` and `BACKUP_BUCKET` to `/opt/talkie/server.env`, and install the AWS CLI.
+2. Deploy. The nightly timer turns on, running `pg_dump` to `s3://<bucket>/postgres/` at 02:30 IST.
+3. `sudo /opt/talkie/backup.sh` backs up now, and `sudo /opt/talkie/restore.sh latest` restores.
 
-The database is dumped to `s3://<BackupBucketName>/postgres/` nightly at 02:30 IST and kept 30 days. If the server was off at that time, the timer catches up when it comes back. Chroma isn't backed up: it's rebuilt from Postgres.
-
-```bash
-systemctl list-timers talkie-backup.timer    # next and last run
-sudo journalctl -u talkie-backup -n 20       # last run's output
-sudo /opt/talkie/backup.sh                   # back up now, e.g. before a risky change
-sudo /opt/talkie/restore.sh --list           # what's in S3
-```
-
-**Restore**
+Until then, take a manual dump before risky changes:
 
 ```bash
-sudo /opt/talkie/restore.sh latest           # or a key from --list
+sudo docker compose -f /opt/talkie/docker-compose.yml exec -T postgres pg_dump -U hub -d hub -Fc > hub.dump
 ```
-
-`restore.sh` does the following:
-1. asks for confirmation
-2. downloads the dump and checks it is readable
-3. stops the hub
-4. replaces the whole database in one transaction, so a failed restore changes nothing
-5. starts the hub again
-6. re-indexes memory into Chroma
-
-Practise it once on a copy before you need it. The restore was drilled locally against a full dev database: row counts, generated search columns and extensions all came back identical, including when restoring over existing data.
-
-**Server replaced**
-
-A CloudFormation stack update replaces the instance when a newer Amazon Linux image is out, or when you change the instance type. The data volume and Elastic IP carry over: the new server attaches the volume itself once the old one is gone. The new server starts empty of containers, so run the deploy again afterwards.
-
-**Costs (rough, ap-south-1)**
-
-About $40 a month:
-- mostly the `t3.medium` instance
-- 50 GB of gp3 volumes
-- the Elastic IP
-- S3 storage, which costs cents
 
 ---
 
@@ -208,10 +127,11 @@ About $40 a month:
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| Deploy job: `Could not assume role` | Environment or repo name doesn't match the role's trust policy | The job must run in the `production` environment of `justanuragmaurya/agent-talkie`. If the repo was renamed, update the stack's `GitHubRepo`. |
-| Deploy job: `InvalidInstanceId` | SSM agent not registered yet, or wrong instance id | Wait 2 minutes after the stack finishes. Check *Systems Manager → Fleet Manager* lists the instance. |
-| `deploy.sh`: `/talkie/prod/env has no value for X` | Missing line in the env parameter | Add it in Parameter Store and redeploy. |
-| `deploy.sh`: `docker login` / `denied` | ghcr token expired or missing `read:packages` | Make a new token, update `/talkie/prod/ghcr-token`, redeploy. |
-| Site unreachable, `healthz` check times out | DNS not pointing at `PublicIp` yet, or `HUB_HOST` mismatch | `dig +short <HUB_HOST>` should print `PublicIp`. Check `sudo docker compose logs caddy` for certificate errors. |
-| Sign-in fails with `redirect_uri_mismatch` | Google client lacks the production redirect URI | Add `https://<HUB_HOST>/auth/google/callback`. |
-| `talkie-backup` failed | Postgres down, or the bucket policy changed | `sudo journalctl -u talkie-backup`, then run `sudo /opt/talkie/backup.sh` by hand. |
+| Docker job: `unauthorized` on login or push | Wrong `DOCKERHUB_USERNAME`, or the token is missing write access | Make a Read & Write token and update `DOCKERHUB_TOKEN`. |
+| Deploy: `Host key verification failed` | `DEPLOY_SSH_KNOWN_HOSTS` doesn't match the server (new instance or IP) | Run `ssh-keyscan -t ed25519 <ip>` again and update the variable, and `DEPLOY_SSH_HOST` if the IP changed. |
+| Deploy: `Permission denied (publickey)` | `DEPLOY_SSH_KEY` doesn't match the server's `talkie-deploy` key | Re-run `setup-ubuntu.sh` with the matching public key. |
+| Deploy: `secrets.env has no value for X` | A line in `/opt/talkie/secrets.env` is empty | Fill it in and redeploy. |
+| Deploy: `pull access denied` | Docker Hub repository name or token wrong | The image is `<DOCKERHUB_USERNAME>/talkie-hub`, which must exist and be readable with the token. |
+| Cloudflare 521 or 522 | Containers down, or 80/443 closed in the security group | `sudo docker compose ps` on the server. Check the security group. |
+| Cloudflare 525 or 526, or a redirect loop | SSL mode isn't Full (strict), or Caddy has no certificate yet | Set Full (strict), then `sudo docker compose logs caddy`. |
+| Sign-in fails with `redirect_uri_mismatch` | The Google client lacks the production redirect URI | Add `https://<HUB_HOST>/auth/google/callback`. |

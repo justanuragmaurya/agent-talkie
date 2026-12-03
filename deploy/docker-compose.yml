@@ -1,8 +1,8 @@
 # Production stack (plan section 13).
 #   cp deploy/.env.example deploy/.env    # then fill it in
 #   docker compose -f deploy/docker-compose.yml up -d --build
-# On the AWS server, CI deploys a prebuilt image instead (docs/deploy.md):
-# deploy/server/deploy.sh sets HUB_IMAGE_REPO and HUB_VERSION and pulls.
+# On the server, CI deploys a prebuilt image from Docker Hub instead
+# (docs/deploy.md): deploy/server/deploy.sh sets HUB_IMAGE_REPO and HUB_VERSION.
 name: agent-hub
 
 services:
@@ -51,8 +51,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deploy/.env}
       POSTGRES_DB: hub
     volumes:
-      # A named volume by default. On EC2, set PG_DATA_PATH to a directory on
-      # the dedicated EBS volume, e.g. /data/postgres.
+      # A named volume by default; set PG_DATA_PATH to use a host directory.
       - ${PG_DATA_PATH:-pgdata}:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U hub -d hub"]

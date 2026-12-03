@@ -1,23 +1,25 @@
 #!/usr/bin/env bash
-# The only thing CI's deploy key can run (docs/deploy.md, "Your own server").
-# setup-ubuntu.sh installs it as the forced command of the talkie-deploy user,
-# run as root through sudo. CI connects with
-#   printf '%s\n' "$GITHUB_TOKEN" | ssh talkie-deploy@<host> deploy <full sha>
-# and it fetches deploy.sh at that commit and runs it, with the registry token
+# The only thing CI's deploy key can run (docs/deploy.md). setup-ubuntu.sh
+# installs it as the forced command of the talkie-deploy user, run as root
+# through sudo. CI connects with
+#   printf '%s\n%s\n' "$user" "$token" | ssh talkie-deploy@<host> deploy <full sha> <image repo>
+# and it fetches deploy.sh at that commit and runs it, with the registry login
 # from stdin.
 set -euo pipefail
 export HOME=${HOME:-/root}
 
-read -r verb sha extra <<<"${SSH_ORIGINAL_COMMAND:-}" || true
-if [[ ${verb:-} != deploy || ! ${sha:-} =~ ^[0-9a-f]{40}$ || -n ${extra:-} ]]; then
-  echo "usage: deploy <full commit sha>, with the registry token on stdin" >&2
+read -r verb sha image extra <<<"${SSH_ORIGINAL_COMMAND:-}" || true
+if [[ ${verb:-} != deploy || ! ${sha:-} =~ ^[0-9a-f]{40}$ || -z ${image:-} || -n ${extra:-} ]]; then
+  echo "usage: deploy <full commit sha> <image repo>, with the registry user and token on stdin" >&2
   exit 2
 fi
-IFS= read -r GHCR_TOKEN || [[ -n ${GHCR_TOKEN:-} ]] || { echo "No registry token on stdin" >&2; exit 2; }
-export GHCR_TOKEN
+IFS= read -r REGISTRY_USER || true
+IFS= read -r REGISTRY_TOKEN || true
+[[ -n ${REGISTRY_USER:-} && -n ${REGISTRY_TOKEN:-} ]] || { echo "No registry user and token on stdin" >&2; exit 2; }
+export REGISTRY_USER REGISTRY_TOKEN
 
 dir=${TALKIE_DIR:-/opt/talkie}
 # shellcheck source=/dev/null
 source "$dir/server.env"
 curl -fsSL --retry 3 "https://raw.githubusercontent.com/$GITHUB_REPO/$sha/deploy/server/deploy.sh" -o "$dir/deploy.sh"
-exec bash "$dir/deploy.sh" "$sha"
+exec bash "$dir/deploy.sh" "$sha" "$image"
